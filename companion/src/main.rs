@@ -428,8 +428,9 @@ fn run(cfg: Config) {
         // Focus mode: warn, then minimise distracting windows.
         let focus_on = shared.lock().unwrap().live.focus_until > server::unix_now();
         if focus_on {
-            let distracting = matches!(seen.category, activity::Category::Video | activity::Category::Social)
-                || prefs.focus_block.iter().any(|b| seen.label.to_lowercase().contains(b.as_str()));
+            // Only what's on the user's block list (YouTube is fine: lectures).
+            let label = seen.label.to_lowercase();
+            let distracting = prefs.focus_block.iter().any(|b| !b.is_empty() && label.contains(b.as_str()));
             if distracting {
                 match focus_warned {
                     None => {

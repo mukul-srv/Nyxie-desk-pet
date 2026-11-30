@@ -49,7 +49,8 @@ class Brain {
   void setTempMood(Mood m, uint32_t ms);
   void setClaude(const String &state, const String &project);
   bool pomodoro(const String &action);  // start|stop|skip
-  bool timer(const String &action, uint32_t seconds);  // start|add|stop
+  bool timer(const String &action, uint32_t seconds);  // start|add|stop|pause|resume|toggle
+  bool stopwatch(const String &action);                // start|pause|resume|toggle|reset
 
   Mood currentMood() const { return eyes_.mood(); }
   PomoPhase pomoPhase() const { return pomo_; }
@@ -58,7 +59,14 @@ class Brain {
   uint32_t pomoTotalMs() const { return pomoTotal_; }
   uint32_t pomoFocusMs() const;
   bool timerOn() const { return timerOn_; }
-  uint32_t timerRemainMs(uint32_t now) const { return static_cast<int32_t>(timerEnd_ - now) > 0 ? timerEnd_ - now : 0; }
+  uint32_t timerRemainMs(uint32_t now) const {
+    if (timerPaused_) return timerLeft_;
+    return static_cast<int32_t>(timerEnd_ - now) > 0 ? timerEnd_ - now : 0;
+  }
+  bool timerPaused() const { return timerPaused_; }
+  bool swOn() const { return swOn_; }
+  bool swRunning() const { return swRunning_; }
+  uint32_t swElapsedMs(uint32_t now) const { return swAcc_ + (swRunning_ ? now - swStart_ : 0); }
   uint32_t timerTotalMs() const { return timerTotal_; }
   bool timerDoneRecently(uint32_t now) const { return timerDoneAt_ && now - timerDoneAt_ < 10000; }
   void update(uint32_t now);
@@ -110,6 +118,10 @@ class Brain {
 
   bool timerOn_ = false;
   uint32_t timerEnd_ = 0, timerTotal_ = 0, timerDoneAt_ = 0;
+  bool timerPaused_ = false;
+  uint32_t timerLeft_ = 0;
+  bool swOn_ = false, swRunning_ = false;
+  uint32_t swStart_ = 0, swAcc_ = 0;
 
   View pinned_ = View::Auto;
   uint32_t pinnedUntil_ = 0;

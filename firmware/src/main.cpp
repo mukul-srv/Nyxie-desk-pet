@@ -249,6 +249,15 @@ static void handleTimer() {
   sendOk();
 }
 
+static void handleStopwatch() {
+  JsonDocument doc;
+  if (!parseBody(doc)) return;
+  const String action = doc["action"] | "toggle";
+  if (!brain.stopwatch(action)) return sendErr("bad stopwatch action");
+  if (action != "reset" && action != "stop") brain.setView("focus", millis());
+  sendOk();
+}
+
 static void handleSay() {
   JsonDocument doc;
   if (!parseBody(doc)) return;
@@ -380,6 +389,7 @@ static void onNetworkUp() {
   server.on("/api/say", HTTP_POST, handleSay);
   server.on("/api/view", HTTP_POST, handleView);
   server.on("/api/timer", HTTP_POST, handleTimer);
+  server.on("/api/stopwatch", HTTP_POST, handleStopwatch);
   server.on("/api/mood", HTTP_POST, handleMood);
   server.on("/api/anim", HTTP_POST, handleAnim);
   server.on("/api/claude", HTTP_POST, handleClaude);
@@ -443,6 +453,21 @@ void loop() {
     ArduinoOTA.handle();
     if (g_otaActive) return;
     server.handleClient();
+    // Laptop hotspot can vanish (Windows turns it off when idle); the
+    // ESP32's own auto-reconnect sometimes gives up, so keep nudging it.
+    static uint32_t lostAt = 0, lastTry = 0;
+    if (WiFi.status() != WL_CONNECTED) {
+      const uint32_t t = millis();
+      if (!lostAt) lostAt = t;
+      if (t - lostAt > 8000 && t - lastTry > 10000) {
+        lastTry = t;
+        Serial.println("[wifi] lost, reconnecting");
+        WiFi.disconnect(false);
+        WiFi.begin();
+      }
+    } else {
+      lostAt = 0;
+    }
   } else {
     wm.process();
     if (WiFi.status() == WL_CONNECTED) onNetworkUp();

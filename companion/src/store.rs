@@ -81,7 +81,7 @@ impl Default for Prefs {
             personality: "hype".into(),
             sounds: true,
             voice: false,
-            focus_block: ["youtube", "instagram", "reddit", "twitter", "x.com", "netflix", "facebook"]
+            focus_block: ["instagram", "reddit", "twitter", "x.com", "netflix", "facebook"]
                 .map(String::from)
                 .to_vec(),
             auto_minimize: true,

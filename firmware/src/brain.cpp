@@ -131,25 +131,68 @@ bool Brain::timer(const String &action, uint32_t seconds) {
     timerTotal_ = min<uint32_t>(seconds, 6 * 3600) * 1000UL;
     timerEnd_ = now + timerTotal_;
     timerOn_ = true;
+    timerPaused_ = false;
     timerDoneAt_ = 0;
     pushEvent("timer_start");
     return true;
   }
+  if (action == "toggle" && timerOn_) return timer(timerPaused_ ? "resume" : "pause", 0);
+  if (action == "pause" && timerOn_ && !timerPaused_) {
+    timerLeft_ = timerRemainMs(now);
+    timerPaused_ = true;
+    return true;
+  }
+  if (action == "resume" && timerOn_ && timerPaused_) {
+    timerEnd_ = now + timerLeft_;
+    timerPaused_ = false;
+    return true;
+  }
+  if ((action == "pause" || action == "resume") && timerOn_) return true;  // already in that state
   if (action == "add" && timerOn_) {
+    if (timerPaused_) timerLeft_ += seconds * 1000UL;
     timerEnd_ += seconds * 1000UL;
     timerTotal_ += seconds * 1000UL;
     return true;
   }
   if (action == "stop") {
     timerOn_ = false;
+    timerPaused_ = false;
     timerDoneAt_ = 0;
     return true;
   }
   return false;
 }
 
+bool Brain::stopwatch(const String &action) {
+  const uint32_t now = millis();
+  if (action == "start") {
+    swOn_ = swRunning_ = true;
+    swAcc_ = 0;
+    swStart_ = now;
+    return true;
+  }
+  if (action == "toggle") return stopwatch(!swOn_ ? "start" : swRunning_ ? "pause" : "resume");
+  if (action == "pause") {
+    if (swRunning_) swAcc_ += now - swStart_;
+    swRunning_ = false;
+    return swOn_;
+  }
+  if (action == "resume") {
+    if (!swOn_) return stopwatch("start");
+    if (!swRunning_) swStart_ = now;
+    swRunning_ = true;
+    return true;
+  }
+  if (action == "reset" || action == "stop") {
+    swOn_ = swRunning_ = false;
+    swAcc_ = 0;
+    return true;
+  }
+  return false;
+}
+
 void Brain::tickTimer(uint32_t now) {
-  if (!timerOn_ || static_cast<int32_t>(now - timerEnd_) < 0) return;
+  if (!timerOn_ || timerPaused_ || static_cast<int32_t>(now - timerEnd_) < 0) return;
   timerOn_ = false;
   timerDoneAt_ = now ? now : 1;
   say("Time's up, " + g_settings.name + "!", Mood::Excited, 6000);
@@ -215,7 +258,7 @@ View Brain::topView(uint32_t now) const {
     if (pinned_ == View::Music && !music_.hasTrack()) return View::Face;
     return pinned_;
   }
-  if (timerOn_ || timerDoneRecently(now) || pomo_ != PomoPhase::Off) return View::Focus;
+  if (timerOn_ || timerDoneRecently(now) || swOn_ || pomo_ != PomoPhase::Off) return View::Focus;
   return showMusicView(now) ? View::Music : View::Face;
 }
 

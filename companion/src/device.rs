@@ -12,6 +12,35 @@ pub fn current_base() -> Option<String> {
     (!b.is_empty()).then_some(b)
 }
 
+/// Windows switches the Mobile Hotspot off when nothing is connected for a
+/// while; the robot can't come back without it. Turn it on again (at most
+/// once a minute, in the background).
+fn ensure_hotspot() {
+    static LAST: std::sync::Mutex<Option<Instant>> = std::sync::Mutex::new(None);
+    {
+        let Ok(mut g) = LAST.lock() else { return };
+        if g.is_some_and(|t| t.elapsed() < Duration::from_secs(60)) {
+            return;
+        }
+        *g = Some(Instant::now());
+    }
+    std::thread::spawn(|| {
+        let mut cmd = std::process::Command::new("powershell");
+        cmd.args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", include_str!("../../tools/hotspot.ps1")]);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+        }
+        if let Ok(out) = cmd.output() {
+            let msg = String::from_utf8_lossy(&out.stdout);
+            if !msg.contains("already on") {
+                crate::log(&format!("hotspot: {}", msg.trim()));
+            }
+        }
+    });
+}
+
 fn publish_base(b: &str) {
     if let Ok(mut g) = CURRENT_BASE.lock() {
         *g = b.to_string();
@@ -84,6 +113,7 @@ impl Device {
             return;
         }
         self.last_scan = Some(Instant::now());
+        ensure_hotspot();
         let mut cmd = std::process::Command::new("arp");
         cmd.arg("-a");
         #[cfg(windows)]

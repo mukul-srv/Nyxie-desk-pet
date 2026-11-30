@@ -64,10 +64,11 @@ void fmtMMSS(char *buf, size_t n, uint32_t ms) {
 }
 
 // Big centred dot-matrix readout.
-void bigDots(TFT_eSprite &s, const char *txt, int y, bool colonOn) {
-  constexpr int kPitch = 11;
-  const int w = dotTextWidth(txt, kPitch);
-  dotText(s, txt, (W - w) / 2, y, kPitch, COL_MONO, kDotOff, colonOn);
+void bigDots(TFT_eSprite &s, const char *txt, int y, bool colonOn, uint16_t on = COL_MONO) {
+  int pitch = 11;
+  while (pitch > 5 && dotTextWidth(txt, pitch) > W - 24) pitch--;
+  const int w = dotTextWidth(txt, pitch);
+  dotText(s, txt, (W - w) / 2, y + (11 - pitch) * 7 / 2, pitch, on, kDotOff, colonOn);
 }
 
 }  // namespace
@@ -142,12 +143,30 @@ void drawFocusView(TFT_eSprite &s, const Brain &brain, uint32_t now) {
 
   if (timerShown) {
     const bool done = !brain.timerOn();
-    dotText(s, done ? "DONE" : "TIMER", 18, 10, 3, COL_MONO, TFT_BLACK);
+    const bool paused = brain.timerPaused();
+    dotText(s, done ? "DONE" : paused ? "PAUSED" : "TIMER", 18, 10, 3, COL_MONO, TFT_BLACK);
     fmtMMSS(buf, sizeof(buf), done ? 0 : brain.timerRemainMs(now));
-    if (!done || blink) bigDots(s, buf, 36, true);
+    if (paused) bigDots(s, buf, 36, true, kDotLow);
+    else if (!done || blink) bigDots(s, buf, 36, true);
     else bigDots(s, "     ", 36, false);
     const float frac = done ? 1.0f : 1.0f - static_cast<float>(brain.timerRemainMs(now)) / max<uint32_t>(1, brain.timerTotalMs());
     dotBar(s, 18, 128, W - 36, 6, frac, COL_MONO);
+    return;
+  }
+
+  if (brain.swOn()) {
+    const bool run = brain.swRunning();
+    dotText(s, run ? "STOPWATCH" : "PAUSED", 18, 10, 3, COL_MONO, TFT_BLACK);
+    const uint32_t ms = brain.swElapsedMs(now);
+    const uint32_t sec = ms / 1000;
+    if (sec >= 3600)
+      snprintf(buf, sizeof(buf), "%u:%02u:%02u", static_cast<unsigned>(sec / 3600), static_cast<unsigned>(sec / 60 % 60),
+               static_cast<unsigned>(sec % 60));
+    else
+      snprintf(buf, sizeof(buf), "%02u:%02u", static_cast<unsigned>(sec / 60), static_cast<unsigned>(sec % 60));
+    bigDots(s, buf, 36, true, run ? COL_MONO : kDotLow);
+    // Tenths as a sweeping dot row.
+    dotBar(s, 18, 128, W - 36, 6, (ms % 60000) / 60000.0f, run ? COL_MONO : kDotLow);
     return;
   }
 

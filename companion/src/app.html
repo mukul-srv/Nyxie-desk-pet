@@ -196,10 +196,16 @@ html.native ::-webkit-scrollbar-track{background:#000}
         </div>
         <input id="tmin" type="number" min="1" max="360" placeholder="min" style="width:90px">
         <button class="pri" onclick="const m=+$('#tmin').value;m>0?timer('start',m*60):toast('enter minutes')">Start</button>
+        <button onclick="timer('pause',0)">Pause</button><button onclick="timer('resume',0)">Resume</button>
         <button onclick="timer('add',60)">+1m</button>
         <button class="ghost" onclick="timer('stop',0)">Stop</button>
       </div>
       <div class="hint">Shows on the robot as a dot-matrix countdown. Laptop rings when it ends.</div></div>
+    <div class="card c12"><h2>Stopwatch</h2>
+      <div class="row" style="flex-wrap:wrap">
+        <button class="pri" onclick="sw('start')">Start</button><button onclick="sw('pause')">Pause</button>
+        <button onclick="sw('resume')">Resume</button><button class="ghost" onclick="sw('reset')">Reset</button>
+      </div><div class="hint">Counts up on the robot. Pause and pick up where you left off.</div></div>
     <div class="card c12"><h2>Robot screen <span class="hint" style="margin:0;letter-spacing:0;text-transform:none">or click the pet on your screen to cycle</span></h2>
       <div class="views">
         <button onclick="view('face')"><b>Face</b><span>the classic</span></button>
@@ -242,9 +248,10 @@ async function api(m,u,b){const r=await fetch(u,{method:m,headers:{"Content-Type
 function win(c){window.ipc&&window.ipc.postMessage(c)}
 document.addEventListener("mousedown",e=>{if(e.button===0&&e.target.closest("#tbar")&&!e.target.closest("button"))win("drag")});
 document.addEventListener("dblclick",e=>{if(e.target.closest("#tbar")&&!e.target.closest("button"))win("max")});
-async function timer(a,sec){try{const r=await fetch("/pet/api/timer",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:a,seconds:sec})});const j=await r.json();toast(j.ok?(a==="stop"?"timer stopped":a==="add"?"+1 min":"timer started"):(j.err||"pet offline"))}catch(e){toast("pet offline")}}
+async function timer(a,sec){try{const r=await fetch("/pet/api/timer",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:a,seconds:sec})});const j=await r.json();toast(j.ok?(a==="stop"?"timer stopped":a==="add"?"+1 min":a==="start"?"timer started":"timer "+a+"d"):(j.err||"pet offline"))}catch(e){toast("pet offline")}}
 async function fullscreen(){const el=$("#fullsw");const on=!el.classList.contains("on");try{const r=await fetch("/pet/api/settings",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({fullscreen:on})});const j=await r.json();if(j.ok===false)throw 0;el.classList.toggle("on",on);toast(on?"robot full screen":"bottom strip back")}catch(e){toast("pet offline")}}
 fetch("/pet/api/settings").then(r=>r.json()).then(j=>{if(j&&j.fullscreen)$("#fullsw").classList.add("on")}).catch(()=>{});
+async function sw(a){try{const r=await fetch("/pet/api/stopwatch",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:a})});const j=await r.json();toast(j.ok?("stopwatch: "+a):(j.err||"pet offline"))}catch(e){toast("pet offline")}}
 async function view(v){try{const r=await fetch("/pet/api/view",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({view:v})});const j=await r.json();toast(j.ok?("robot: "+j.view):"pet offline")}catch(e){toast("pet offline")}}
 async function pet(u,b){const r=await fetch("/pet"+u,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)});const j=await r.json();toast(j.ok===false?(j.err||"pet offline"):"sent")}
 function petSay(){const v=$("#psay").value.trim();if(v){pet("/api/say",{text:v,mood:"excited",ms:7000});$("#psay").value=""}}

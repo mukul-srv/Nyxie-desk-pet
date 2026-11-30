@@ -769,6 +769,10 @@ impl Pet {
         const POMO_STOP: usize = 44;
         const VIEW0: usize = 50; // + index into VIEWS
         const FULL: usize = 60;
+        const TIMER_TOGGLE: usize = 61;
+        const SW_START: usize = 62;
+        const SW_TOGGLE: usize = 63;
+        const SW_RESET: usize = 64;
         const TIMERS: [(&str, u32); 6] = [("1 min", 60), ("5 min", 300), ("10 min", 600), ("15 min", 900), ("25 min", 1500), ("1 hour", 3600)];
         const VIEWS: [(&str, &str); 6] = [("Face", "face"), ("Spotify", "music"), ("Clock", "clock"), ("Focus", "focus"), ("Life in weeks", "life"), ("Auto", "auto")];
         unsafe {
@@ -778,8 +782,13 @@ impl Pet {
                 AppendMenuW(tm, MF_STRING, TIMER0 + i, wide(name).as_ptr());
             }
             AppendMenuW(tm, MF_SEPARATOR, 0, std::ptr::null());
+            AppendMenuW(tm, MF_STRING, TIMER_TOGGLE, wide("Pause / resume").as_ptr());
             AppendMenuW(tm, MF_STRING, TIMER_ADD, wide("+1 min").as_ptr());
             AppendMenuW(tm, MF_STRING, TIMER_STOP, wide("Stop timer").as_ptr());
+            let sw = CreatePopupMenu();
+            AppendMenuW(sw, MF_STRING, SW_START, wide("Start from zero").as_ptr());
+            AppendMenuW(sw, MF_STRING, SW_TOGGLE, wide("Pause / resume").as_ptr());
+            AppendMenuW(sw, MF_STRING, SW_RESET, wide("Reset").as_ptr());
             let pm = CreatePopupMenu();
             AppendMenuW(pm, MF_STRING, POMO_START, wide("Start").as_ptr());
             AppendMenuW(pm, MF_STRING, POMO_SKIP, wide("Skip phase").as_ptr());
@@ -798,6 +807,7 @@ impl Pet {
             AppendMenuW(m, MF_STRING, OPEN, wide("Open Bell app").as_ptr());
             AppendMenuW(m, MF_SEPARATOR, 0, std::ptr::null());
             AppendMenuW(m, MF_STRING | MF_POPUP, tm as usize, wide("Timer").as_ptr());
+            AppendMenuW(m, MF_STRING | MF_POPUP, sw as usize, wide("Stopwatch").as_ptr());
             AppendMenuW(m, MF_STRING | MF_POPUP, pm as usize, wide("Pomodoro").as_ptr());
             AppendMenuW(m, MF_STRING | MF_POPUP, vm as usize, wide("Robot screen").as_ptr());
             AppendMenuW(m, MF_SEPARATOR, 0, std::ptr::null());
@@ -833,6 +843,10 @@ impl Pet {
                     let (name, secs) = TIMERS[c - TIMER0];
                     robot("/api/timer", serde_json::json!({ "action": "start", "seconds": secs }), &format!("Timer: {name}"));
                 }
+                TIMER_TOGGLE => robot("/api/timer", serde_json::json!({ "action": "toggle" }), "Timer paused / resumed"),
+                SW_START => robot("/api/stopwatch", serde_json::json!({ "action": "start" }), "Stopwatch running"),
+                SW_TOGGLE => robot("/api/stopwatch", serde_json::json!({ "action": "toggle" }), "Stopwatch paused / resumed"),
+                SW_RESET => robot("/api/stopwatch", serde_json::json!({ "action": "reset" }), "Stopwatch reset"),
                 TIMER_ADD => robot("/api/timer", serde_json::json!({ "action": "add", "seconds": 60 }), "Timer +1 min"),
                 TIMER_STOP => robot("/api/timer", serde_json::json!({ "action": "stop" }), "Timer stopped"),
                 POMO_START => robot("/api/pomodoro", serde_json::json!({ "action": "start" }), "Pomodoro on. Lock in!"),
