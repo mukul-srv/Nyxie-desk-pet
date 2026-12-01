@@ -401,6 +401,13 @@ fn fullscreen_app_active(me: HWND) -> bool {
     }
 }
 
+fn open_app_listening() {
+    if let Ok(exe) = std::env::current_exe() {
+        use std::os::windows::process::CommandExt;
+        let _ = std::process::Command::new(exe).args(["--app", "--listen"]).creation_flags(0x0000_0008).spawn();
+    }
+}
+
 fn open_app() {
     // Native window (bell.exe --app); browser only as a fallback.
     let spawned = std::env::current_exe().ok().is_some_and(|exe| {
@@ -773,6 +780,7 @@ impl Pet {
         const SW_START: usize = 62;
         const SW_TOGGLE: usize = 63;
         const SW_RESET: usize = 64;
+        const TALK: usize = 65;
         const TIMERS: [(&str, u32); 6] = [("1 min", 60), ("5 min", 300), ("10 min", 600), ("15 min", 900), ("25 min", 1500), ("1 hour", 3600)];
         const VIEWS: [(&str, &str); 6] = [("Face", "face"), ("Spotify", "music"), ("Clock", "clock"), ("Focus", "focus"), ("Life in weeks", "life"), ("Auto", "auto")];
         unsafe {
@@ -804,6 +812,7 @@ impl Pet {
                 let flags = MF_STRING | if i == self.prefs.size { MF_CHECKED } else { 0 };
                 AppendMenuW(sub, flags, SIZE0 + i, wide(name).as_ptr());
             }
+            AppendMenuW(m, MF_STRING, TALK, wide("Talk to Bell").as_ptr());
             AppendMenuW(m, MF_STRING, OPEN, wide("Open Bell app").as_ptr());
             AppendMenuW(m, MF_SEPARATOR, 0, std::ptr::null());
             AppendMenuW(m, MF_STRING | MF_POPUP, tm as usize, wide("Timer").as_ptr());
@@ -825,6 +834,7 @@ impl Pet {
             DestroyMenu(m);
             match cmd {
                 OPEN => open_app(),
+                TALK => open_app_listening(),
                 LYRICS => self.prefs.lyrics = !self.prefs.lyrics,
                 QUIET => self.prefs.quiet = !self.prefs.quiet,
                 FOLLOW => self.prefs.follow_mouse = !self.prefs.follow_mouse,

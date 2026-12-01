@@ -10,6 +10,7 @@ use wry::WebViewBuilder;
 
 const TITLE: &str = "Bell";
 const URL: &str = "http://localhost:7777/?native=1";
+const URL_LISTEN: &str = "http://localhost:7777/?native=1&listen=1";
 
 enum Ui {
     Drag,
@@ -83,7 +84,7 @@ pub fn run() {
     };
 
     let webview = WebViewBuilder::new()
-        .with_url(URL)
+        .with_url(if std::env::args().any(|a| a == "--listen") { URL_LISTEN } else { URL })
         .with_background_color((0, 0, 0, 255))
         .with_devtools(cfg!(debug_assertions))
         .with_new_window_req_handler(|url, _| {

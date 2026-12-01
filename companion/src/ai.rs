@@ -15,7 +15,22 @@ use crate::store::{add_days, Reminder, Task};
 use crate::win;
 
 const OLLAMA: &str = "http://127.0.0.1:11434";
-pub const MODEL: &str = "qwen2.5:3b";
+/// Preferred models, best first; the first one pulled is used.
+const MODELS: [&str; 2] = ["qwen2.5:7b", "qwen2.5:3b"];
+
+fn pulled_models() -> Option<Vec<String>> {
+    let v: Value = agent(2).get(&format!("{OLLAMA}/api/tags")).call().ok()?.into_json().ok()?;
+    Some(v["models"].as_array()?.iter().filter_map(|m| m["name"].as_str().map(str::to_string)).collect())
+}
+
+fn model() -> String {
+    let have = pulled_models().unwrap_or_default();
+    MODELS
+        .iter()
+        .find(|m| have.iter().any(|h| h == *m || h.starts_with(&format!("{m}"))))
+        .unwrap_or(&MODELS[1])
+        .to_string()
+}
 
 fn agent(secs: u64) -> ureq::Agent {
     ureq::AgentBuilder::new().timeout_connect(Duration::from_millis(800)).timeout(Duration::from_secs(secs)).build()
@@ -23,20 +38,20 @@ fn agent(secs: u64) -> ureq::Agent {
 
 /// Ollama running and the model pulled?
 pub fn status() -> Value {
-    match agent(2).get(&format!("{OLLAMA}/api/tags")).call().ok().and_then(|r| r.into_json::<Value>().ok()) {
-        None => json!({ "ok": true, "ready": false, "why": "Ollama isn't running" }),
-        Some(v) => {
-            let has = v["models"].as_array().is_some_and(|m| {
-                m.iter().any(|x| x["name"].as_str().is_some_and(|n| n.starts_with(MODEL)))
-            });
-            json!({ "ok": true, "ready": has, "model": MODEL, "why": if has { "" } else { "model not pulled yet" } })
+    let voice = crate::voice::status();
+    match pulled_models() {
+        None => json!({ "ok": true, "ready": false, "why": "Ollama isn't running", "voice": voice }),
+        Some(have) => {
+            let m = MODELS.iter().find(|m| have.iter().any(|h| h.starts_with(*m)));
+            json!({ "ok": true, "ready": m.is_some(), "model": m.copied().unwrap_or(MODELS[0]),
+                    "why": if m.is_some() { "" } else { "model not pulled yet" }, "voice": voice })
         }
     }
 }
 
 fn ollama_chat(messages: &[Value], tools: Option<&Value>, format: Option<&Value>) -> Result<Value, String> {
     let mut body = json!({
-        "model": MODEL,
+        "model": model(),
         "messages": messages,
         "stream": false,
         "keep_alive": "60m",
@@ -432,7 +447,7 @@ pub fn spawn_inbox_watcher(shared: SharedRef, tx: Sender<AppEvent>) {
     // Load the model in the background so the first question isn't a 2-minute wait.
     std::thread::spawn(|| {
         if status()["ready"] == true {
-            let _ = agent(300).post(&format!("{OLLAMA}/api/generate")).send_json(json!({ "model": MODEL, "keep_alive": "60m" }));
+            let _ = agent(300).post(&format!("{OLLAMA}/api/generate")).send_json(json!({ "model": model(), "keep_alive": "60m" }));
             crate::log("local brain warmed up");
         }
     });
@@ -499,6 +514,15 @@ fn respond(req: Request, v: Value) {
 /// /api/ai/* routes; called on its own thread (model calls take seconds).
 pub fn handle(mut req: Request, shared: SharedRef, tx: Sender<AppEvent>) {
     let path = req.url().split('?').next().unwrap_or("").to_string();
+    if path == "/api/ai/stt" {
+        let mut wav = Vec::new();
+        let _ = req.as_reader().take(16 << 20).read_to_end(&mut wav);
+        let out = match crate::voice::transcribe(&wav) {
+            Ok(t) => json!({ "ok": true, "text": t }),
+            Err(e) => json!({ "ok": false, "err": e }),
+        };
+        return respond(req, out);
+    }
     let mut s = String::new();
     let _ = req.as_reader().take(1 << 20).read_to_string(&mut s);
     let body: Value = serde_json::from_str(&s).unwrap_or(Value::Null);
@@ -507,7 +531,12 @@ pub fn handle(mut req: Request, shared: SharedRef, tx: Sender<AppEvent>) {
         (Method::Post, "/api/ai/chat") => {
             let hist = body["messages"].as_array().cloned().unwrap_or_default();
             match chat(&shared, &tx, &hist) {
-                Ok((reply, did)) => json!({ "ok": true, "reply": reply, "did": did }),
+                Ok((reply, did)) => {
+                    if body["speak"] == true {
+                        crate::voice::speak(&reply);
+                    }
+                    json!({ "ok": true, "reply": reply, "did": did })
+                }
                 Err(e) => json!({ "ok": false, "err": e }),
             }
         }
@@ -519,6 +548,10 @@ pub fn handle(mut req: Request, shared: SharedRef, tx: Sender<AppEvent>) {
             Ok(p) => json!({ "ok": true, "plan": p }),
             Err(e) => json!({ "ok": false, "err": e }),
         },
+        (Method::Post, "/api/ai/say") => {
+            crate::voice::speak(body["text"].as_str().unwrap_or(""));
+            json!({ "ok": true })
+        }
         (Method::Post, "/api/ai/inbox") => {
             open_inbox();
             json!({ "ok": true })

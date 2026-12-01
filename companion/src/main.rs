@@ -13,6 +13,7 @@
 
 mod activity;
 mod ai;
+mod voice;
 mod appwin;
 mod art;
 mod device;
@@ -114,6 +115,7 @@ fn parse_args() -> Result<Cmd, String> {
                 claude_state = args.next().ok_or("--claude needs a state")?;
             }
             "--app" => mode = "app",
+            "--listen" => mode = "app",
             "--install" => mode = "install",
             "--uninstall" => mode = "uninstall",
             "-h" | "--help" => mode = "help",

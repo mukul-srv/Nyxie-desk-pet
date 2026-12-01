@@ -94,6 +94,13 @@ textarea.big:focus{border-color:var(--acc)}
 .pal{position:fixed;inset:0;background:rgba(0,0,0,.62);backdrop-filter:blur(8px);z-index:40;display:none;align-items:flex-start;justify-content:center;padding-top:14vh}
 .pal.on{display:flex}.pal .box{width:85vw;max-width:900px;background:var(--card);border:1px solid var(--line);border-radius:22px;padding:24px;box-shadow:0 30px 80px rgba(0,0,0,.6)}
 .pal input{font-size:20px;padding:16px 18px;border-radius:14px}.pal .out{margin-top:16px;font-size:15px;line-height:1.55;white-space:pre-wrap;color:var(--dim);min-height:22px}
+.mic{width:46px;height:46px;border-radius:50%;padding:0;display:grid;place-items:center;flex:0 0 auto}
+.mic svg{width:20px;height:20px;fill:currentColor}
+.mic.rec{background:var(--warn);border-color:var(--warn);color:#000;animation:pulse 1.2s infinite}
+.mic.busy{opacity:.6}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(255,107,90,.5)}70%{box-shadow:0 0 0 14px rgba(255,107,90,0)}100%{box-shadow:0 0 0 0 rgba(255,107,90,0)}}
+.level{height:4px;border-radius:4px;background:var(--line);overflow:hidden;margin-top:8px;display:none}.level i{display:block;height:100%;width:0;background:var(--txt);transition:width .06s}
+.level.on{display:block}
 .kbd{font-size:11px;border:1px solid var(--line);border-radius:6px;padding:2px 6px;color:var(--mute)}
 .titlebar{display:none}
 html.native .titlebar{display:flex;position:fixed;inset:0 0 auto 0;height:38px;z-index:20;align-items:center;justify-content:space-between;
@@ -143,7 +150,7 @@ html.native ::-webkit-scrollbar-track{background:#000}
 
 <!-- ASK BELL -->
 <section class="page" id="p-ask">
-  <div class="top"><div><h1>Ask Bell</h1><div class="sub">runs on your laptop &middot; can add tasks, set timers, control music, move the robot</div></div>
+  <div class="top"><div><h1>Ask Bell</h1><div class="sub">runs on your laptop &middot; tap the mic or press <span class="kbd">Ctrl Space</span> to talk</div></div>
     <div class="aist"><div class="face" id="aiface"><i></i><i></i></div><span id="aistat">checking brain...</span></div></div>
   <div class="chat">
     <div class="sugg" id="sugg">
@@ -155,7 +162,8 @@ html.native ::-webkit-scrollbar-track{background:#000}
       <button onclick="askSend('Make a funny face')">Funny face</button>
     </div>
     <div class="msgs" id="msgs"></div>
-    <div class="composer"><textarea id="askin" rows="1" placeholder="Talk to Bell... (Enter to send, Shift+Enter for new line)"></textarea><button class="pri" onclick="askSend()">Send</button></div>
+    <div class="composer"><button class="mic" id="micbtn" title="Talk (Ctrl+Space)" onclick="micToggle()"><svg viewBox="0 0 24 24"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V22h2v-3.08A7 7 0 0 0 19 12h-2z"/></svg></button><textarea id="askin" rows="1" placeholder="Talk to Bell... (Enter to send, Shift+Enter for new line)"></textarea><button class="pri" onclick="askSend()">Send</button></div>
+    <div class="level" id="level"><i></i></div>
   </div>
 </section>
 
@@ -424,5 +432,40 @@ $("#notein").addEventListener("keydown",e=>{if(e.key==="Enter"&&(e.ctrlKey||e.me
 function ago(u){const s=Date.now()/1000-u;return s<60?"just now":s<3600?Math.floor(s/60)+"m ago":s<86400?Math.floor(s/3600)+"h ago":Math.floor(s/86400)+"d ago"}
 function renderNotes(){if(!S||!S.notes)return;const n=[...S.notes].sort((a,b)=>(b.pinned-a.pinned)||(b.at-a.at));
  $("#notel").innerHTML=n.length?n.map(x=>`<div class="note ${x.pinned?"pin":""}">${esc(x.text)}<div class="nm"><span>${x.pinned?"pinned &middot; ":""}${ago(x.at)}</span><div><span onclick="api('POST','/api/notes/${x.id}/pin')">${x.pinned?"unpin":"pin"}</span><span onclick="api('POST','/api/notes/${x.id}/task')">&rarr; task</span><span onclick="del('notes',${x.id})">&#10005;</span></div></div></div>`).join(""):'<div class="empty">No notes yet.</div>'}
+// ---- voice: mic -> whisper (local) -> Bell -> Piper voice ----
+let REC=null;
+function wavEncode(chunks,rate){let n=0;chunks.forEach(c=>n+=c.length);const b=new ArrayBuffer(44+n*2),v=new DataView(b);
+ const w=(o,s)=>{for(let i=0;i<s.length;i++)v.setUint8(o+i,s.charCodeAt(i))};
+ w(0,"RIFF");v.setUint32(4,36+n*2,true);w(8,"WAVE");w(12,"fmt ");v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);
+ v.setUint32(24,rate,true);v.setUint32(28,rate*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);w(36,"data");v.setUint32(40,n*2,true);
+ let o=44;chunks.forEach(c=>{for(let i=0;i<c.length;i++){const x=Math.max(-1,Math.min(1,c[i]));v.setInt16(o,x<0?x*0x8000:x*0x7fff,true);o+=2}});return b}
+async function micStart(){if(REC)return;
+ let stream;try{stream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true}})}catch(e){toast("mic blocked");return}
+ const ctx=new AudioContext({sampleRate:16000});const src=ctx.createMediaStreamSource(stream);const proc=ctx.createScriptProcessor(4096,1,1);
+ const chunks=[];let spoke=false,quietSince=performance.now(),t0=performance.now();
+ proc.onaudioprocess=e=>{const d=new Float32Array(e.inputBuffer.getChannelData(0));chunks.push(d);
+  let rms=0;for(const x of d)rms+=x*x;rms=Math.sqrt(rms/d.length);$("#level i").style.width=Math.min(100,rms*900)+"%";
+  const now=performance.now();if(rms>0.02){spoke=true;quietSince=now}
+  if((spoke&&now-quietSince>1300)||now-t0>15000||(!spoke&&now-t0>7000))micStop()};
+ src.connect(proc);proc.connect(ctx.destination);REC={stream,ctx,proc,chunks};
+ $("#micbtn").classList.add("rec");$("#level").classList.add("on");$("#askin").placeholder="Listening...";
+ fetch("/pet/api/anim",{method:"POST",headers:{"Content-Type":"application/json"},body:'{"name":"curious"}'}).catch(()=>{})}
+async function micStop(){if(!REC)return;const r=REC;REC=null;r.proc.disconnect();r.stream.getTracks().forEach(t=>t.stop());const rate=r.ctx.sampleRate;r.ctx.close();
+ $("#micbtn").classList.remove("rec");$("#micbtn").classList.add("busy");$("#level").classList.remove("on");$("#askin").placeholder="Transcribing...";
+ try{const res=await fetch("/api/ai/stt",{method:"POST",body:wavEncode(r.chunks,rate)});const j=await res.json();
+  $("#micbtn").classList.remove("busy");$("#askin").placeholder="Talk to Bell... (Enter to send, Shift+Enter for new line)";
+  if(!j.ok){toast(j.err||"couldn't hear you");return}const t=(j.text||"").trim();if(t.length<2){toast("didn't catch that");return}
+  askSend(t,true)}catch(e){$("#micbtn").classList.remove("busy");toast("speech failed")}}
+function micToggle(){REC?micStop():micStart()}
+document.addEventListener("keydown",e=>{if(e.ctrlKey&&e.code==="Space"){e.preventDefault();
+ document.querySelector('nav a[data-p="ask"]').click();micToggle()}});
+// askSend(text, spoken): spoken -> Bell answers out loud
+const _askSend=askSend;askSend=async function(t,spoken){if(!spoken)return _askSend(t);
+ const text=t.trim();$("#sugg").style.display="none";bubble("user",text);const typ=bubble("bot","");typ.classList.add("typing");typ.innerHTML="<i></i><i></i><i></i>";
+ CHAT.push({role:"user",content:text});aiFace(true);let j;
+ try{j=await api2("/api/ai/chat",{messages:CHAT,speak:true});}catch(e){j={ok:false,err:"unreachable"}}aiFace(false);typ.remove();
+ if(!j.ok){bubble("bot","My brain's offline: "+j.err);return}CHAT.push({role:"assistant",content:j.reply});bubble("bot",j.reply,j.did);poll()};
+if(new URLSearchParams(location.search).has("listen"))setTimeout(()=>{document.querySelector('nav a[data-p="ask"]').click();micStart()},700);
+
 const _render=render;render=function(){_render();renderNotes()};
 </script></body></html>

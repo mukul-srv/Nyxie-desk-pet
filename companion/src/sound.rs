@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::f32::consts::PI;
 use std::sync::OnceLock;
 
-use windows_sys::Win32::Media::Audio::{PlaySoundW, SND_ASYNC, SND_MEMORY, SND_NODEFAULT};
+use windows_sys::Win32::Media::Audio::{PlaySoundW, SND_ASYNC, SND_FILENAME, SND_MEMORY, SND_NODEFAULT, SND_SYNC};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Sound {
@@ -136,17 +136,15 @@ pub fn play(s: Sound) {
     }
 }
 
-/// Speaks `text` with the built-in Windows voice, in the background.
+/// Speaks `text` with Bell's voice (Piper, local). Nothing if not installed.
 pub fn speak(text: &str) {
-    use std::os::windows::process::CommandExt;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    let clean: String = text.chars().filter(|c| !c.is_control()).collect::<String>().replace('\'', "''");
-    let script = format!(
-        "Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; \
-         $s.Rate = 1; $s.Speak('{clean}')"
-    );
-    let _ = std::process::Command::new("powershell")
-        .args(["-NoProfile", "-NonInteractive", "-Command", &script])
-        .creation_flags(CREATE_NO_WINDOW)
-        .spawn();
+    crate::voice::speak(text);
+}
+
+/// Plays a WAV file and waits for it to finish.
+pub fn play_wav_sync(path: &std::path::Path) {
+    let w: Vec<u16> = path.as_os_str().to_string_lossy().encode_utf16().chain(Some(0)).collect();
+    unsafe {
+        PlaySoundW(w.as_ptr(), std::ptr::null_mut(), SND_FILENAME | SND_SYNC | SND_NODEFAULT);
+    }
 }
