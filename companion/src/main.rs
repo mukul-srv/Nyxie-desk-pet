@@ -14,6 +14,7 @@
 mod activity;
 mod ai;
 mod voice;
+mod wake;
 mod appwin;
 mod art;
 mod device;
@@ -255,6 +256,8 @@ fn run(cfg: Config) {
     let (tx, rx) = std::sync::mpsc::channel::<server::AppEvent>();
     ai::spawn_inbox_watcher(shared.clone(), tx.clone());
     voice::start_server();
+    voice::start_tts_server();
+    wake::start(shared.clone(), tx.clone());
     server::start(shared.clone(), tx, cfg.host.clone());
 
     let pet = cfg.overlay.then(overlay::start);
@@ -350,11 +353,40 @@ fn run(cfg: Config) {
         last_tick = now;
         hype.set_persona(&prefs.personality, &prefs.name);
 
+        // Voice + wake word follow prefs; menu toggles write back.
+        voice::configure(&prefs.voice_name, &prefs.voice_style);
+        if let Some((v, st)) = overlay::take_voice_pick() {
+            let mut sh = shared.lock().unwrap();
+            if !v.is_empty() {
+                sh.store.prefs.voice_name = v;
+            }
+            if !st.is_empty() {
+                sh.store.prefs.voice_style = st;
+            }
+            sh.store.prefs.voice = true;
+            sh.store.save();
+            voice::set_muted(false);
+            let line = format!("This is my new voice, {}.", prefs.name);
+            voice::configure(&sh.store.prefs.voice_name, &sh.store.prefs.voice_style);
+            drop(sh);
+            voice::speak(&line);
+        }
+        if let Some(w) = overlay::take_wake_set() {
+            let mut sh = shared.lock().unwrap();
+            sh.store.prefs.wake = w;
+            sh.store.save();
+        }
+        wake::ENABLED.store(shared.lock().unwrap().store.prefs.wake, std::sync::atomic::Ordering::Relaxed);
+
         while let Ok(ev) = rx.try_recv() {
             match ev {
                 server::AppEvent::TaskDone(title) => {
                     pending_say = Some((hype.task_done(now, &title), now));
                     gesture(&device, "laugh");
+                }
+                server::AppEvent::Reply(text) => {
+                    spoken = Some(text.clone()); // the wake listener voices it itself
+                    pending_say = Some((Say { text, mood: "happy", ms: 7000, sound: sound::Sound::Blip }, now))
                 }
                 server::AppEvent::Say(text) => {
                     pending_say = Some((Say { text, mood: "happy", ms: 5000, sound: sound::Sound::Blip }, now))

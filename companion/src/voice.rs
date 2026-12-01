@@ -50,7 +50,10 @@ fn piper_exe() -> Option<PathBuf> {
 pub fn status() -> Value {
     let stt = whisper_exe().is_some() && ai_dir().join("whisper").join(STT_MODEL).exists();
     let tts = piper_exe().is_some() && ai_dir().join("voices").join(VOICE).exists();
-    json!({ "stt": stt, "tts": tts, "voice": VOICE.trim_end_matches(".onnx") })
+    let kokoro = std::net::TcpStream::connect(("127.0.0.1", 8179)).is_ok();
+    let (v, st) = CFG.lock().map(|c| c.clone()).unwrap_or_default();
+    json!({ "stt": stt, "tts": tts || kokoro, "engine": if kokoro { "kokoro" } else { "piper" },
+            "voice": if kokoro { v } else { VOICE.trim_end_matches(".onnx").to_string() }, "style": st, "muted": muted() })
 }
 
 fn hidden(cmd: &mut Command) -> &mut Command {
@@ -151,11 +154,127 @@ pub fn transcribe(wav: &[u8]) -> Result<String, String> {
     Ok(text.trim().to_string())
 }
 
-static SPEAKING: Mutex<()> = Mutex::new(());
+// ---------------------------------------------------------------- voice out
 
-/// Speaks `text` with Piper in the background (lines queue up, never overlap).
-/// Silently does nothing if Piper isn't installed: no robotic fallback.
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+
+static SPEAK_LOCK: Mutex<()> = Mutex::new(());
+static SPEAKING: AtomicBool = AtomicBool::new(false);
+static MUTED: AtomicBool = AtomicBool::new(false);
+static GEN: AtomicU64 = AtomicU64::new(0); // bumped by stop(): queued lines drop out
+static SPOKE_AT: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+static CFG: Mutex<(String, String)> = Mutex::new((String::new(), String::new()));
+const TTS_PORT: u16 = 8179;
+const TTS_SCRIPT: &str = include_str!("../tts/tts_server.py");
+
+/// Voice id + style from prefs (main loop keeps this in sync).
+pub fn configure(voice: &str, style: &str) {
+    if let Ok(mut c) = CFG.lock() {
+        if c.0 != voice || c.1 != style {
+            *c = (voice.to_string(), style.to_string());
+        }
+    }
+}
+
+pub fn is_speaking() -> bool {
+    SPEAKING.load(Ordering::Relaxed)
+}
+/// Bell talked within the last `ms` (mic hears its own echo).
+pub fn spoke_within(ms: u64) -> bool {
+    is_speaking() || SPOKE_AT.lock().ok().and_then(|g| *g).is_some_and(|t| t.elapsed().as_millis() < ms as u128)
+}
+pub fn muted() -> bool {
+    MUTED.load(Ordering::Relaxed)
+}
+pub fn set_muted(m: bool) {
+    MUTED.store(m, Ordering::Relaxed);
+    if m {
+        stop();
+    }
+}
+
+/// Cuts Bell off mid-sentence and drops anything queued.
+pub fn stop() {
+    GEN.fetch_add(1, Ordering::Relaxed);
+    unsafe {
+        windows_sys::Win32::Media::Audio::PlaySoundW(std::ptr::null(), std::ptr::null_mut(), 0);
+    }
+}
+
+fn venv_python() -> PathBuf {
+    ai_dir().join("tts-venv").join("Scripts").join("pythonw.exe")
+}
+
+/// Keeps the Kokoro voice server running (if the venv + model are installed).
+pub fn start_tts_server() {
+    std::thread::spawn(|| loop {
+        if std::net::TcpStream::connect(("127.0.0.1", TTS_PORT)).is_ok() {
+            std::thread::sleep(std::time::Duration::from_secs(30));
+            continue;
+        }
+        let py = venv_python();
+        let has_model = ["kokoro-v1.0.onnx", "kokoro-v1.0.fp16.onnx", "kokoro-v1.0.int8.onnx"]
+            .iter()
+            .any(|m| ai_dir().join("kokoro").join(m).exists());
+        if !py.exists() || !has_model {
+            std::thread::sleep(std::time::Duration::from_secs(60));
+            continue;
+        }
+        let script = ai_dir().join("tts_server.py");
+        let _ = std::fs::write(&script, TTS_SCRIPT);
+        match hidden(&mut Command::new(&py)).arg(&script).arg(TTS_PORT.to_string()).stdout(Stdio::null()).stderr(Stdio::null()).spawn() {
+            Ok(mut c) => {
+                crate::log("voice server up");
+                let _ = c.wait();
+            }
+            Err(e) => crate::log(&format!("voice server failed: {e}")),
+        }
+        std::thread::sleep(std::time::Duration::from_secs(5));
+    });
+}
+
+fn kokoro_wav(text: &str) -> Option<Vec<u8>> {
+    let (voice, style) = CFG.lock().ok()?.clone();
+    let voice = if voice.is_empty() { "am_onyx".to_string() } else { voice };
+    let style = if style.is_empty() { "commanding".to_string() } else { style };
+    let resp = ureq::AgentBuilder::new()
+        .timeout(std::time::Duration::from_secs(40))
+        .build()
+        .post(&format!("http://127.0.0.1:{TTS_PORT}/tts"))
+        .send_json(json!({ "text": text, "voice": voice, "style": style }))
+        .ok()?;
+    let mut buf = Vec::new();
+    std::io::Read::read_to_end(&mut resp.into_reader(), &mut buf).ok()?;
+    (buf.len() > 44).then_some(buf)
+}
+
+fn piper_wav(text: &str, out: &Path) -> bool {
+    let (Some(exe), voice) = (piper_exe(), ai_dir().join("voices").join(VOICE)) else { return false };
+    if !voice.exists() {
+        return false;
+    }
+    let child = hidden(Command::new(&exe).arg("--model").arg(&voice).arg("--output_file").arg(out).args([
+        "--length_scale", "0.95", "--sentence_silence", "0.15",
+    ]))
+    .current_dir(exe.parent().unwrap_or(Path::new(".")))
+    .stdin(Stdio::piped())
+    .stdout(Stdio::null())
+    .stderr(Stdio::null())
+    .spawn();
+    let Ok(mut child) = child else { return false };
+    if let Some(mut si) = child.stdin.take() {
+        use std::io::Write;
+        let _ = si.write_all(text.as_bytes());
+    }
+    child.wait().is_ok_and(|s| s.success())
+}
+
+/// Speaks `text` in the background (Kokoro, else Piper). Lines queue up and never
+/// overlap; nothing happens while muted.
 pub fn speak(text: &str) {
+    if muted() {
+        return;
+    }
     let text: String = text
         .chars()
         .filter(|c| !c.is_control())
@@ -164,29 +283,61 @@ pub fn speak(text: &str) {
     if text.trim().is_empty() {
         return;
     }
+    let gen = GEN.load(Ordering::Relaxed);
     std::thread::spawn(move || {
-        let (Some(exe), voice) = (piper_exe(), ai_dir().join("voices").join(VOICE)) else { return };
-        if !voice.exists() {
-            return;
+        let _g = SPEAK_LOCK.lock();
+        // Sentence by sentence: render the next one while the current one plays.
+        let parts = sentences(&text);
+        let (wtx, wrx) = std::sync::mpsc::sync_channel::<Option<PathBuf>>(1);
+        std::thread::spawn(move || {
+            for (i, part) in parts.iter().enumerate() {
+                if GEN.load(Ordering::Relaxed) != gen || muted() {
+                    break;
+                }
+                let wav = std::env::temp_dir().join(format!("bell-say-{}-{gen}-{i}.wav", std::process::id()));
+                let ok = match kokoro_wav(part) {
+                    Some(bytes) => std::fs::write(&wav, bytes).is_ok(),
+                    None => piper_wav(part, &wav),
+                };
+                if wtx.send(ok.then_some(wav)).is_err() {
+                    break;
+                }
+            }
+        });
+        for wav in wrx.into_iter().flatten() {
+            if GEN.load(Ordering::Relaxed) == gen && !muted() {
+                SPEAKING.store(true, Ordering::Relaxed);
+                crate::sound::play_wav_sync(&wav);
+                SPEAKING.store(false, Ordering::Relaxed);
+                if let Ok(mut t) = SPOKE_AT.lock() {
+                    *t = Some(std::time::Instant::now());
+                }
+            }
+            let _ = std::fs::remove_file(&wav);
         }
-        let _g = SPEAKING.lock();
-        let wav = std::env::temp_dir().join(format!("bell-say-{}.wav", std::process::id()));
-        let child = hidden(Command::new(&exe).arg("--model").arg(&voice).arg("--output_file").arg(&wav).args([
-            "--length_scale", "0.95", "--sentence_silence", "0.15",
-        ]))
-        .current_dir(exe.parent().unwrap_or(Path::new(".")))
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn();
-        let Ok(mut child) = child else { return };
-        if let Some(mut si) = child.stdin.take() {
-            use std::io::Write;
-            let _ = si.write_all(text.as_bytes());
-        }
-        if child.wait().is_ok_and(|s| s.success()) {
-            crate::sound::play_wav_sync(&wav);
-        }
-        let _ = std::fs::remove_file(&wav);
     });
+}
+
+/// Splits into sentences, merging tiny ones so the voice keeps its flow.
+fn sentences(text: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut cur = String::new();
+    for ch in text.chars() {
+        cur.push(ch);
+        if matches!(ch, '.' | '!' | '?') && cur.trim().len() > 1 {
+            let piece = cur.trim().to_string();
+            cur.clear();
+            match out.last_mut() {
+                Some(last) if last.len() < 40 => {
+                    last.push(' ');
+                    last.push_str(&piece);
+                }
+                _ => out.push(piece),
+            }
+        }
+    }
+    if !cur.trim().is_empty() {
+        out.push(cur.trim().to_string());
+    }
+    out
 }

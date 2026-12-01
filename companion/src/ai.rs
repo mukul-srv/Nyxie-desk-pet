@@ -322,7 +322,7 @@ fn run_tool(shared: &SharedRef, tx: &Sender<AppEvent>, name: &str, a: &Value) ->
 }
 
 /// One chat turn (with up to 3 rounds of tool calls). `history` = [{role, content}].
-fn chat(shared: &SharedRef, tx: &Sender<AppEvent>, history: &[Value]) -> Result<(String, Vec<String>), String> {
+pub fn chat(shared: &SharedRef, tx: &Sender<AppEvent>, history: &[Value]) -> Result<(String, Vec<String>), String> {
     let mut msgs = vec![json!({ "role": "system", "content": system_prompt(shared) })];
     for m in history.iter().rev().take(12).rev() {
         let role = m["role"].as_str().unwrap_or("user");

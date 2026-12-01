@@ -26,6 +26,42 @@ pub fn take_robot_cmds() -> Vec<(&'static str, serde_json::Value, String)> {
     ROBOT_CMDS.lock().map(|mut q| std::mem::take(&mut *q)).unwrap_or_default()
 }
 
+
+/// Dark context menus (Win10 1903+/Win11) via uxtheme's unnamed exports.
+fn enable_dark_menus(hwnd: HWND) {
+    use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+    unsafe {
+        let lib = LoadLibraryW(wide("uxtheme.dll").as_ptr());
+        if lib.is_null() {
+            return;
+        }
+        // 135 SetPreferredAppMode(ForceDark=2), 133 AllowDarkModeForWindow, 136 FlushMenuThemes
+        if let Some(f) = GetProcAddress(lib, 135 as *const u8) {
+            let f: extern "system" fn(i32) -> i32 = std::mem::transmute(f);
+            f(2);
+        }
+        if let Some(f) = GetProcAddress(lib, 133 as *const u8) {
+            let f: extern "system" fn(HWND, i32) -> i32 = std::mem::transmute(f);
+            f(hwnd, 1);
+        }
+        if let Some(f) = GetProcAddress(lib, 136 as *const u8) {
+            let f: extern "system" fn() = std::mem::transmute(f);
+            f();
+        }
+    }
+}
+
+/// Voice picked from the menu: (voice id, style), drained by the main loop.
+static VOICE_PICK: Mutex<Option<(String, String)>> = Mutex::new(None);
+static WAKE_SET: Mutex<Option<bool>> = Mutex::new(None);
+pub fn take_wake_set() -> Option<bool> {
+    WAKE_SET.lock().ok()?.take()
+}
+
+pub fn take_voice_pick() -> Option<(String, String)> {
+    VOICE_PICK.lock().ok()?.take()
+}
+
 pub fn take_view_clicks() -> u32 {
     VIEW_CLICKS.swap(0, Ordering::Relaxed)
 }
@@ -781,6 +817,20 @@ impl Pet {
         const SW_TOGGLE: usize = 63;
         const SW_RESET: usize = 64;
         const TALK: usize = 65;
+        const WAKE: usize = 66;
+        const MUTE: usize = 67;
+        const STYLE: usize = 68;
+        const VOICE0: usize = 70; // + index into VOICES
+        const VOICES: [(&str, &str); 8] = [
+            ("Onyx - deep, commanding", "am_onyx"),
+            ("Fenrir - bold", "am_fenrir"),
+            ("Michael - warm narrator", "am_michael"),
+            ("Adam - reels voice", "am_adam"),
+            ("George - British butler (Jarvis)", "bm_george"),
+            ("Lewis - British, deep", "bm_lewis"),
+            ("Daniel - British, calm", "bm_daniel"),
+            ("Heart - soft female", "af_heart"),
+        ];
         const TIMERS: [(&str, u32); 6] = [("1 min", 60), ("5 min", 300), ("10 min", 600), ("15 min", 900), ("25 min", 1500), ("1 hour", 3600)];
         const VIEWS: [(&str, &str); 6] = [("Face", "face"), ("Spotify", "music"), ("Clock", "clock"), ("Focus", "focus"), ("Life in weeks", "life"), ("Auto", "auto")];
         unsafe {
@@ -812,7 +862,18 @@ impl Pet {
                 let flags = MF_STRING | if i == self.prefs.size { MF_CHECKED } else { 0 };
                 AppendMenuW(sub, flags, SIZE0 + i, wide(name).as_ptr());
             }
+            let wake_on = crate::wake::ENABLED.load(std::sync::atomic::Ordering::Relaxed);
+            let vmenu = CreatePopupMenu();
+            for (i, (name, _)) in VOICES.iter().enumerate() {
+                AppendMenuW(vmenu, MF_STRING, VOICE0 + i, wide(name).as_ptr());
+            }
+            AppendMenuW(vmenu, MF_SEPARATOR, 0, std::ptr::null());
+            AppendMenuW(vmenu, MF_STRING, STYLE, wide("Toggle commanding effect").as_ptr());
             AppendMenuW(m, MF_STRING, TALK, wide("Talk to Bell").as_ptr());
+            AppendMenuW(m, MF_STRING | if wake_on { MF_CHECKED } else { 0 }, WAKE, wide("Listen for 'Hey Bell'").as_ptr());
+            AppendMenuW(m, MF_STRING | if crate::voice::muted() { MF_CHECKED } else { 0 }, MUTE, wide("Mute Bell's voice").as_ptr());
+            AppendMenuW(m, MF_STRING | MF_POPUP, vmenu as usize, wide("Voice").as_ptr());
+            AppendMenuW(m, MF_SEPARATOR, 0, std::ptr::null());
             AppendMenuW(m, MF_STRING, OPEN, wide("Open Bell app").as_ptr());
             AppendMenuW(m, MF_SEPARATOR, 0, std::ptr::null());
             AppendMenuW(m, MF_STRING | MF_POPUP, tm as usize, wide("Timer").as_ptr());
@@ -835,6 +896,26 @@ impl Pet {
             match cmd {
                 OPEN => open_app(),
                 TALK => open_app_listening(),
+                WAKE => {
+                    let on = !crate::wake::ENABLED.load(std::sync::atomic::Ordering::Relaxed);
+                    crate::wake::ENABLED.store(on, std::sync::atomic::Ordering::Relaxed);
+                    if let Ok(mut w) = WAKE_SET.lock() {
+                        *w = Some(on);
+                    }
+                }
+                MUTE => crate::voice::set_muted(!crate::voice::muted()),
+                STYLE => {
+                    let cur = crate::voice::status()["style"].as_str().unwrap_or("commanding").to_string();
+                    let next = if cur == "commanding" { "natural" } else { "commanding" };
+                    if let Ok(mut p) = VOICE_PICK.lock() {
+                        *p = Some((String::new(), next.to_string()));
+                    }
+                }
+                c if (VOICE0..VOICE0 + VOICES.len()).contains(&c) => {
+                    if let Ok(mut p) = VOICE_PICK.lock() {
+                        *p = Some((VOICES[c - VOICE0].1.to_string(), String::new()));
+                    }
+                }
                 LYRICS => self.prefs.lyrics = !self.prefs.lyrics,
                 QUIET => self.prefs.quiet = !self.prefs.quiet,
                 FOLLOW => self.prefs.follow_mouse = !self.prefs.follow_mouse,
@@ -1239,6 +1320,7 @@ fn run(feed: Arc<Mutex<Feed>>) -> Result<(), String> {
         if hwnd.is_null() {
             return Err("CreateWindowEx failed".into());
         }
+        enable_dark_menus(hwnd);
 
         let prefs = Prefs::load();
         let mut face = Face::new();

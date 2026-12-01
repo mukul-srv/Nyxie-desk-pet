@@ -117,3 +117,14 @@ All local, in `%APPDATA%\deskpet\ai\`:
 - Right-click desktop pet → **Talk to Bell** opens the app already listening.
 - Settings "voice" switch = Bell also speaks its pet lines (Piper voice; no robotic Windows fallback).
 - Swap voice: drop another Piper `.onnx` in `ai\voices\` and change `VOICE` in `companion/src/voice.rs`.
+
+### Bell's voice (Kokoro) + "Hey Bell"
+
+- Voice: [Kokoro](https://github.com/thewh1teagle/kokoro-onnx), local. Python 3.11 venv at `ai\tts-venv`
+  (`pip install kokoro-onnx soundfile`), model `kokoro-v1.0.fp16.onnx` + `voices-v1.0.bin` in `ai\kokoro\`.
+  Bell runs `companion/tts/tts_server.py` on 127.0.0.1:8179. Falls back to Piper if missing.
+- Pick a voice: right-click the pet → Voice (Onyx, Fenrir, Michael, Adam, George/Jarvis, Lewis, Daniel, Heart) and
+  "Toggle commanding effect" (deeper pitch + small hall). Default: Onyx, commanding.
+- Wake word: always-on mic (local VAD + whisper). "Hey Bell, <command>" or "Hey Bell" … then the command.
+  "Quiet" / "shut up" / "stop talking" / "don't speak" → cuts Bell off and mutes; "Hey Bell, you can talk" → unmutes.
+  Toggle in the pet menu ("Listen for 'Hey Bell'", "Mute Bell's voice"). Debug: set `BELL_WAKE_DEBUG=1`.

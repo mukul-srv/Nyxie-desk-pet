@@ -41,6 +41,8 @@ pub enum AppEvent {
     TaskDone(String),
     Claude { state: String, project: String },
     Say(String),
+    /// Bell's answer to a spoken command: bubble + robot, voice handled by the caller.
+    Reply(String),
     FocusStarted(u32),
 }
 

@@ -72,6 +72,25 @@ pub struct Prefs {
     pub auto_minimize: bool,
     pub day_start: String,
     pub day_end: String,
+    /// Kokoro voice id, e.g. am_onyx, bm_george
+    #[serde(default = "default_voice_name")]
+    pub voice_name: String,
+    /// "commanding" (deeper, hall) | "natural"
+    #[serde(default = "default_voice_style")]
+    pub voice_style: String,
+    /// Always-on "Hey Bell" wake word.
+    #[serde(default = "yes_pref")]
+    pub wake: bool,
+}
+
+fn default_voice_name() -> String {
+    "am_onyx".into()
+}
+fn default_voice_style() -> String {
+    "commanding".into()
+}
+fn yes_pref() -> bool {
+    true
 }
 
 impl Default for Prefs {
@@ -87,6 +106,9 @@ impl Default for Prefs {
             auto_minimize: true,
             day_start: "08:00".into(),
             day_end: "23:30".into(),
+            voice_name: default_voice_name(),
+            voice_style: default_voice_style(),
+            wake: true,
         }
     }
 }
