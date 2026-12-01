@@ -60,6 +60,12 @@ pub fn start(shared: SharedRef, tx: Sender<AppEvent>, pet_host: String) {
     let proxy = ureq::AgentBuilder::new().timeout(Duration::from_secs(4)).build();
     std::thread::spawn(move || {
         for req in server.incoming_requests() {
+            if req.url().starts_with("/api/ai/") {
+                // Model calls take seconds; don't stall the rest of the app.
+                let (sh, t) = (shared.clone(), tx.clone());
+                std::thread::spawn(move || crate::ai::handle(req, sh, t));
+                continue;
+            }
             handle(req, &shared, &tx, &proxy, &pet_host);
         }
     });
@@ -126,6 +132,7 @@ fn state_json(sh: &Shared) -> Value {
         "tasks": sh.store.tasks,
         "reminders": sh.store.reminders,
         "habits": habits,
+        "notes": sh.store.notes,
         "plan": plan,
         "stats": { "per_cat": day.per_cat, "tasks_done": day.tasks_done, "code_by_hour": day.code_by_hour },
         "live": {
@@ -283,6 +290,32 @@ fn handle(mut req: Request, shared: &SharedRef, tx: &Sender<AppEvent>, proxy: &u
             (Method::Delete, p) if p.starts_with("/api/reminders/") => {
                 let id = id_from(p, "/api/reminders/").ok_or("bad id")?;
                 sh.store.reminders.retain(|r| r.id != id);
+            }
+            (Method::Post, "/api/notes") => {
+                let text = body["text"].as_str().unwrap_or("").trim().to_string();
+                if text.is_empty() {
+                    return Err("empty note");
+                }
+                let id = sh.store.new_id();
+                sh.store.notes.insert(0, crate::store::Note { id, text, at: unix_now(), pinned: false });
+                sh.store.notes.truncate(500);
+            }
+            (Method::Post, p) if p.starts_with("/api/notes/") && p.ends_with("/pin") => {
+                let id = id_from(p, "/api/notes/").ok_or("bad id")?;
+                let n = sh.store.notes.iter_mut().find(|n| n.id == id).ok_or("no note")?;
+                n.pinned = !n.pinned;
+            }
+            (Method::Post, p) if p.starts_with("/api/notes/") && p.ends_with("/task") => {
+                let id = id_from(p, "/api/notes/").ok_or("bad id")?;
+                let text = sh.store.notes.iter().find(|n| n.id == id).ok_or("no note")?.text.clone();
+                let tid = sh.store.new_id();
+                let t = quick_add(text.lines().next().unwrap_or(""), &today, tid).ok_or("empty")?;
+                sh.store.tasks.push(t);
+                sh.store.notes.retain(|n| n.id != id);
+            }
+            (Method::Delete, p) if p.starts_with("/api/notes/") => {
+                let id = id_from(p, "/api/notes/").ok_or("bad id")?;
+                sh.store.notes.retain(|n| n.id != id);
             }
             (Method::Post, "/api/habits") => {
                 let name = body["name"].as_str().unwrap_or("").trim().to_string();

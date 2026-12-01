@@ -65,6 +65,36 @@ input:focus,select:focus{border-color:var(--acc)}
 .toast.show{transform:translateX(-50%)}
 .page{display:none}.page.on{display:block}
 .hint{color:var(--mute);font-size:12px;margin-top:8px}
+
+/* ---- Ask Bell / notes / palette ---- */
+.chat{display:flex;flex-direction:column;height:calc(100vh - 190px);min-height:420px}
+html.native .chat{height:calc(100vh - 228px)}
+.msgs{flex:1;overflow:auto;display:flex;flex-direction:column;gap:12px;padding:6px 4px 18px}
+.msg{max-width:72%;padding:12px 16px;border-radius:18px;line-height:1.5;font-size:15px;white-space:pre-wrap;animation:pop .22s ease}
+.msg.u{align-self:flex-end;background:var(--txt);color:#000;border-bottom-right-radius:6px}
+.msg.b{align-self:flex-start;background:var(--card2);border:1px solid var(--line);border-bottom-left-radius:6px}
+.msg .did{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}.msg .did span{font-size:11px;padding:3px 8px;border-radius:99px;border:1px solid var(--line);color:var(--dim)}
+.msg.typing{color:var(--dim)}.msg.typing i{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--dim);margin:0 2px;animation:dots 1s infinite}
+.msg.typing i:nth-child(2){animation-delay:.15s}.msg.typing i:nth-child(3){animation-delay:.3s}
+@keyframes dots{0%,100%{opacity:.25;transform:translateY(0)}50%{opacity:1;transform:translateY(-3px)}}
+@keyframes pop{from{opacity:0;transform:translateY(6px) scale(.98)}to{opacity:1;transform:none}}
+.composer{display:flex;gap:10px;align-items:flex-end;border:1px solid var(--line);background:var(--card);border-radius:20px;padding:10px}
+.composer textarea{flex:1;resize:none;border:0;background:transparent;color:var(--txt);font:inherit;font-size:15px;outline:none;max-height:140px;padding:8px}
+.sugg{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 12px}.sugg button{border-radius:99px;font-size:13px;padding:8px 13px}
+.face{width:46px;height:30px;border-radius:12px;background:#000;border:1px solid var(--line);display:flex;gap:7px;align-items:center;justify-content:center}
+.face i{width:8px;height:12px;border-radius:4px;background:var(--txt);animation:bl 4.5s infinite}
+.face.think i{animation:think .9s infinite}@keyframes think{0%,100%{transform:translateX(-3px)}50%{transform:translateX(3px)}}
+.aist{font-size:12px;color:var(--mute);display:flex;align-items:center;gap:6px}
+textarea.big{width:100%;min-height:180px;resize:vertical;font:inherit;color:var(--txt);background:var(--field);border:1px solid var(--line);border-radius:14px;padding:14px;outline:none}
+textarea.big:focus{border-color:var(--acc)}
+.notes{columns:3 260px;column-gap:16px}.note{break-inside:avoid;margin-bottom:16px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;white-space:pre-wrap;line-height:1.5}
+.note.pin{border-color:#3a3a40;background:var(--card2)}.note .nm{display:flex;justify-content:space-between;align-items:center;margin-top:12px;color:var(--mute);font-size:12px}
+.note .nm span{cursor:pointer;padding:2px 6px}.note .nm span:hover{color:var(--txt)}
+.planout{white-space:pre-wrap;font-variant-numeric:tabular-nums;line-height:1.8;font-size:15px;margin-top:10px}
+.pal{position:fixed;inset:0;background:rgba(0,0,0,.62);backdrop-filter:blur(8px);z-index:40;display:none;align-items:flex-start;justify-content:center;padding-top:14vh}
+.pal.on{display:flex}.pal .box{width:85vw;max-width:900px;background:var(--card);border:1px solid var(--line);border-radius:22px;padding:24px;box-shadow:0 30px 80px rgba(0,0,0,.6)}
+.pal input{font-size:20px;padding:16px 18px;border-radius:14px}.pal .out{margin-top:16px;font-size:15px;line-height:1.55;white-space:pre-wrap;color:var(--dim);min-height:22px}
+.kbd{font-size:11px;border:1px solid var(--line);border-radius:6px;padding:2px 6px;color:var(--mute)}
 .titlebar{display:none}
 html.native .titlebar{display:flex;position:fixed;inset:0 0 auto 0;height:38px;z-index:20;align-items:center;justify-content:space-between;
   padding-left:16px;background:rgba(0,0,0,.72);backdrop-filter:blur(14px);border-bottom:1px solid var(--line);user-select:none}
@@ -82,6 +112,10 @@ html.native ::-webkit-scrollbar-track{background:#000}
 </style>
 <script>if(new URLSearchParams(location.search).has("native"))document.documentElement.classList.add("native")</script>
 </head><body>
+<div class="pal" id="pal" onclick="if(event.target===this)palClose()"><div class="box">
+  <input id="palin" placeholder="Ask Bell or tell it to do something...">
+  <div class="out" id="palout">Try: "add revise chapter 3 for 1h tomorrow" &middot; "pause music" &middot; "10 minute timer"</div>
+</div></div>
 <div class="titlebar" id="tbar">
   <div class="tl"><div class="eyes"><i></i><i></i></div>Bell</div>
   <div class="wb">
@@ -93,10 +127,12 @@ html.native ::-webkit-scrollbar-track{background:#000}
 <div class="shell">
 <nav>
   <div class="logo"><div class="eyes"><i></i><i></i></div>bell</div>
+  <a data-p="ask">Ask Bell <span class="kbd" style="margin-left:auto">Ctrl K</span></a>
   <a data-p="today" class="on">Today</a>
   <a data-p="tasks">Tasks</a>
   <a data-p="remind">Reminders</a>
   <a data-p="habits">Habits</a>
+  <a data-p="notes">Notes</a>
   <a data-p="focus">Focus</a>
   <a data-p="stats">Stats</a>
   <a data-p="pet">Pet</a>
@@ -104,6 +140,24 @@ html.native ::-webkit-scrollbar-track{background:#000}
   <div class="foot"><span class="dot" id="petdot"></span> <span id="petst">pet offline</span></div>
 </nav>
 <main>
+
+<!-- ASK BELL -->
+<section class="page" id="p-ask">
+  <div class="top"><div><h1>Ask Bell</h1><div class="sub">runs on your laptop &middot; can add tasks, set timers, control music, move the robot</div></div>
+    <div class="aist"><div class="face" id="aiface"><i></i><i></i></div><span id="aistat">checking brain...</span></div></div>
+  <div class="chat">
+    <div class="sugg" id="sugg">
+      <button onclick="askSend('Start a 25 minute timer')">25 min timer</button>
+      <button onclick="askSend('Pause the music')">Pause music</button>
+      <button onclick="askSend('Skip this song')">Next song</button>
+      <button onclick="askSend('What should I do right now?')">What now?</button>
+      <button onclick="askSend('Remind me to drink water in 30 minutes')">Water in 30m</button>
+      <button onclick="askSend('Make a funny face')">Funny face</button>
+    </div>
+    <div class="msgs" id="msgs"></div>
+    <div class="composer"><textarea id="askin" rows="1" placeholder="Talk to Bell... (Enter to send, Shift+Enter for new line)"></textarea><button class="pri" onclick="askSend()">Send</button></div>
+  </div>
+</section>
 
 <!-- TODAY -->
 <section class="page on" id="p-today">
@@ -120,6 +174,8 @@ html.native ::-webkit-scrollbar-track{background:#000}
       <div class="hint">40m / 2h = time &middot; ! = important &middot; today / tomorrow = due &middot; #hard = needs deep focus</div></div>
     <div class="card c6"><h2>Fits today</h2><div class="list" id="todayl"></div></div>
     <div class="card c6"><h2>Won't fit today</h2><div class="list later" id="laterl"></div></div>
+    <div class="card c12"><h2>Plan my day <span><button class="sm pri" id="planbtn" onclick="planDay()">Make a plan</button></span></h2>
+      <div class="sub" id="planhint">Bell lays out the rest of your day from your tasks.</div><div class="planout" id="planout"></div></div>
     <div class="card c6"><h2>Habits</h2><div class="list" id="habl2"></div></div>
     <div class="card c6"><h2>Up next</h2><div class="list" id="reml2"></div></div>
   </div>
@@ -131,6 +187,9 @@ html.native ::-webkit-scrollbar-track{background:#000}
     <button class="ghost" onclick="api('POST','/api/tasks-clear-done')">Clear done</button></div>
   <div class="grid">
     <div class="card c12"><div class="row"><input class="grow" id="qadd2" placeholder="Add a task... 40m ! tomorrow #hard"><button class="pri" onclick="quick('qadd2')">Add</button></div></div>
+    <div class="card c12"><h2>Dump a list <span class="row" style="gap:8px"><button class="sm ghost" onclick="api2('/api/ai/inbox').then(()=>toast('Notepad inbox open: save to import'))">Open Notepad inbox</button></span></h2>
+      <textarea class="big" id="bulk" placeholder="Paste anything: a to-do list, lecture notes, a message from your prof...&#10;&#10;e.g.&#10;finish DSA sheet tonight (2h)&#10;quantum assignment due friday!!&#10;buy notebook, call mom"></textarea>
+      <div class="row" style="margin-top:12px"><button class="pri" id="bulkbtn" onclick="bulkAdd()">Turn into tasks</button><span class="hint" style="margin:0" id="bulkst">Bell splits it into tasks with time, due date and priority.</span></div></div>
     <div class="card c12"><div class="list" id="alltasks"></div></div>
   </div>
 </section>
@@ -155,6 +214,14 @@ html.native ::-webkit-scrollbar-track{background:#000}
     <div class="card c12"><div class="row"><input class="grow" id="hname" placeholder="Gym, read 20 pages, LeetCode 1/day..."><input id="htime" type="time" style="width:130px" title="nudge time (optional)"><button class="pri" onclick="addHabit()">Add</button></div></div>
     <div class="card c12"><div class="list" id="habl"></div></div>
   </div>
+</section>
+
+<!-- NOTES -->
+<section class="page" id="p-notes">
+  <div class="top"><div><h1>Notes</h1><div class="sub">quick thoughts &middot; pin the keepers &middot; turn any note into a task</div></div></div>
+  <div class="card c12" style="margin-bottom:16px"><textarea class="big" id="notein" style="min-height:90px" placeholder="Jot something down... (Ctrl+Enter to save)"></textarea>
+    <div class="row" style="margin-top:10px"><button class="pri" onclick="addNote()">Save note</button></div></div>
+  <div class="notes" id="notel"></div>
 </section>
 
 <!-- FOCUS -->
@@ -311,4 +378,51 @@ if(document.activeElement!==$("#sname"))$("#sname").value=P.name;$("#sstart").va
 fetch("/pet/api/settings").then(r=>r.json()).catch(()=>null);
 $("#petlink").href="#";$("#petlink").onclick=async e=>{e.preventDefault();try{const j=await (await fetch("/api/pet-url")).json();window.open(j.url+"/","_blank")}catch(_){toast("pet offline")}};
 async function poll(){try{S=await (await fetch("/api/state")).json();render()}catch(e){}}poll();setInterval(poll,2000);
+
+// ---- Ask Bell ----
+let CHAT=[];let aiReady=false;
+async function api2(u,b){const r=await fetch(u,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b||{})});return r.json()}
+function aiFace(t){$("#aiface").classList.toggle("think",t)}
+async function aiStatus(){try{const j=await (await fetch("/api/ai/status")).json();aiReady=j.ready;$("#aistat").textContent=j.ready?("brain: "+j.model+" (local)"):("brain offline: "+j.why)}catch(e){$("#aistat").textContent="brain offline"}}
+aiStatus();setInterval(aiStatus,30000);
+function bubble(role,text,did){const d=document.createElement("div");d.className="msg "+(role==="user"?"u":"b");d.textContent=text;
+ if(did&&did.length){const w=document.createElement("div");w.className="did";did.forEach(x=>{const s=document.createElement("span");s.textContent=x;w.appendChild(s)});d.appendChild(w)}
+ $("#msgs").appendChild(d);$("#msgs").scrollTop=1e9;return d}
+async function ask(text){CHAT.push({role:"user",content:text});aiFace(true);
+ try{const j=await api2("/api/ai/chat",{messages:CHAT});aiFace(false);if(!j.ok)return {reply:"My brain's offline: "+j.err,did:[]};
+  CHAT.push({role:"assistant",content:j.reply});poll();return j}catch(e){aiFace(false);return {reply:"Couldn't reach my brain.",did:[]}}}
+async function askSend(t){const inp=$("#askin");const text=(t||inp.value).trim();if(!text)return;inp.value="";inp.style.height="";
+ $("#sugg").style.display="none";bubble("user",text);const typ=bubble("bot","");typ.classList.add("typing");typ.innerHTML="<i></i><i></i><i></i>";
+ const j=await ask(text);typ.remove();bubble("bot",j.reply,j.did)}
+$("#askin").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();askSend()}});
+$("#askin").addEventListener("input",e=>{e.target.style.height="auto";e.target.style.height=Math.min(140,e.target.scrollHeight)+"px"});
+if(!CHAT.length)setTimeout(()=>bubble("bot","Hey "+((S&&S.prefs&&S.prefs.name)||"you")+"! Tell me what to do: tasks, timers, music, reminders. I'm all yours."),400);
+
+// ---- Ctrl+K palette ----
+function palOpen(){$("#pal").classList.add("on");$("#palin").value="";$("#palin").focus()}
+function palClose(){$("#pal").classList.remove("on")}
+document.addEventListener("keydown",e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"){e.preventDefault();palOpen()}if(e.key==="Escape")palClose()});
+$("#palin").addEventListener("keydown",async e=>{if(e.key!=="Enter")return;const t=e.target.value.trim();if(!t)return;
+ $("#palout").textContent="thinking...";const j=await ask(t);$("#palout").textContent=j.reply+(j.did&&j.did.length?"\n\n"+j.did.join("\n"):"");e.target.value=""});
+
+// ---- bulk tasks ----
+async function bulkAdd(){const t=$("#bulk").value.trim();if(!t)return toast("paste something first");const b=$("#bulkbtn");b.disabled=true;b.textContent="Reading...";
+ $("#bulkst").textContent=aiReady?"Bell is reading your list...":"Brain offline: one task per line.";
+ try{const j=await api2("/api/ai/bulk",{text:t});$("#bulk").value="";$("#bulkst").textContent="Added "+j.added.length+" task"+(j.added.length===1?"":"s")+(j.ai?" (sorted by Bell)":"")+": "+j.added.join(", ");poll()}
+ catch(e){toast("failed")}b.disabled=false;b.textContent="Turn into tasks"}
+
+// ---- plan my day ----
+async function planDay(){const b=$("#planbtn");b.disabled=true;b.textContent="Planning...";$("#planhint").textContent="Bell is thinking...";
+ const j=await api2("/api/ai/plan");b.disabled=false;b.textContent="Re-plan";
+ if(!j.ok){$("#planhint").textContent="Brain offline: "+j.err;return}$("#planhint").textContent="";$("#planout").textContent=j.plan;
+ try{localStorage.setItem("bellplan",JSON.stringify({d:S.today,p:j.plan}))}catch(e){}}
+try{const sp=JSON.parse(localStorage.getItem("bellplan")||"null");if(sp)setTimeout(()=>{if(S&&sp.d===S.today){$("#planout").textContent=sp.p;$("#planhint").textContent="";$("#planbtn").textContent="Re-plan"}},800)}catch(e){}
+
+// ---- notes ----
+async function addNote(){const t=$("#notein").value.trim();if(!t)return;await api("POST","/api/notes",{text:t});$("#notein").value="";toast("saved")}
+$("#notein").addEventListener("keydown",e=>{if(e.key==="Enter"&&(e.ctrlKey||e.metaKey)){e.preventDefault();addNote()}});
+function ago(u){const s=Date.now()/1000-u;return s<60?"just now":s<3600?Math.floor(s/60)+"m ago":s<86400?Math.floor(s/3600)+"h ago":Math.floor(s/86400)+"d ago"}
+function renderNotes(){if(!S||!S.notes)return;const n=[...S.notes].sort((a,b)=>(b.pinned-a.pinned)||(b.at-a.at));
+ $("#notel").innerHTML=n.length?n.map(x=>`<div class="note ${x.pinned?"pin":""}">${esc(x.text)}<div class="nm"><span>${x.pinned?"pinned &middot; ":""}${ago(x.at)}</span><div><span onclick="api('POST','/api/notes/${x.id}/pin')">${x.pinned?"unpin":"pin"}</span><span onclick="api('POST','/api/notes/${x.id}/task')">&rarr; task</span><span onclick="del('notes',${x.id})">&#10005;</span></div></div></div>`).join(""):'<div class="empty">No notes yet.</div>'}
+const _render=render;render=function(){_render();renderNotes()};
 </script></body></html>

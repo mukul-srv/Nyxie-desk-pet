@@ -118,6 +118,18 @@ pub struct Store {
     pub stats: BTreeMap<String, DayStats>,
     #[serde(default)]
     pub next_id: u64,
+    #[serde(default)]
+    pub notes: Vec<Note>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct Note {
+    pub id: u64,
+    pub text: String,
+    /// unix seconds
+    pub at: u64,
+    #[serde(default)]
+    pub pinned: bool,
 }
 
 fn default_est() -> u32 {

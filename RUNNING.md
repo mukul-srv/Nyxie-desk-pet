@@ -87,3 +87,18 @@ See README: hooks call `bell.exe --claude working|waiting|done`.
 | `pet unreachable` forever | Robot not on the hotspot | `arp -a`, power-cycle the robot |
 | `cargo build` "Access is denied" | bell.exe still running | `taskkill /F /IM bell.exe` |
 | OTA fails | IP changed | Pass `--upload-port` with the IP from `arp -a` |
+
+## Local AI (Ask Bell)
+
+Runs on the laptop via [Ollama](https://ollama.com) with `qwen2.5:3b` (`ollama pull qwen2.5:3b`). Nothing leaves the machine.
+
+- **Ask Bell** page / **Ctrl+K** anywhere in the app: chat; Bell can add tasks, complete tasks, set reminders,
+  run timer / stopwatch / pomodoro, play-pause-skip music, open a Spotify search, switch the robot screen,
+  make faces, start focus mode.
+- **Tasks → Dump a list**: paste any text → tasks with time, due date, priority.
+- **Notepad inbox**: Tasks → Open Notepad inbox (`%APPDATA%\deskpet\inbox.txt`). Type, Ctrl+S → imported, file cleared.
+- **Today → Plan my day**: AI schedule for the rest of the day.
+- **Notes** page: quick notes, pin, turn into task.
+
+First question after boot loads the model (Bell warms it up in the background at start). Without Ollama the
+paste box still works: one task per line, quick-add syntax.
