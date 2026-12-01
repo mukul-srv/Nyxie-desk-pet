@@ -5,7 +5,11 @@
 #include "mood.h"
 
 // Short expressive animations played while idle.
-enum class IdleAnim : uint8_t { None, LookAround, Curious, Wiggle, Yawn, Peek };
+enum class IdleAnim : uint8_t { None, LookAround, Curious, Wiggle, Yawn, Peek,
+                                Nod, Shake, Wink, Laugh, Dizzy, Shy, Pop, EyeRoll };
+
+// "nod" -> IdleAnim::Nod etc. Returns None for unknown names.
+IdleAnim animFromName(const String &n);
 
 // Procedural Tabbie-style eyes (+ brows). Pure state + drawing: the caller owns
 // the sprite, so the same face can be drawn full-size or small (music view).
@@ -48,7 +52,7 @@ class Eyes {
     float saccadeRate, blinkRate;
   };
   struct Mods {  // idle animation modifiers
-    float dyL, dyR, browL, browR, lid, hScale, happy, scale;
+    float dyL, dyR, browL, browR, lid, hScale, happy, scale, winkR;
   };
 
   Target targetFor(Mood m) const;

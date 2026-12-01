@@ -40,6 +40,23 @@ float envelope(uint32_t t, uint32_t dur) {
 
 constexpr float kBeatMs = 60000.0f / 116.0f;
 
+}  // namespace
+
+IdleAnim animFromName(const String &n) {
+  static const struct { const char *name; IdleAnim a; } kMap[] = {
+      {"lookaround", IdleAnim::LookAround}, {"curious", IdleAnim::Curious}, {"wiggle", IdleAnim::Wiggle},
+      {"yawn", IdleAnim::Yawn},             {"peek", IdleAnim::Peek},       {"nod", IdleAnim::Nod},
+      {"shake", IdleAnim::Shake},           {"wink", IdleAnim::Wink},       {"laugh", IdleAnim::Laugh},
+      {"dizzy", IdleAnim::Dizzy},           {"shy", IdleAnim::Shy},         {"pop", IdleAnim::Pop},
+      {"eyeroll", IdleAnim::EyeRoll},
+  };
+  for (const auto &m : kMap)
+    if (n == m.name) return m.a;
+  return IdleAnim::None;
+}
+
+namespace {
+
 uint32_t animDuration(IdleAnim a) {
   switch (a) {
     case IdleAnim::LookAround: return 2600;
@@ -47,6 +64,14 @@ uint32_t animDuration(IdleAnim a) {
     case IdleAnim::Wiggle: return 1000;
     case IdleAnim::Yawn: return 2400;
     case IdleAnim::Peek: return 1600;
+    case IdleAnim::Nod: return 1100;
+    case IdleAnim::Shake: return 1000;
+    case IdleAnim::Wink: return 900;
+    case IdleAnim::Laugh: return 1600;
+    case IdleAnim::Dizzy: return 1800;
+    case IdleAnim::Shy: return 1800;
+    case IdleAnim::Pop: return 900;
+    case IdleAnim::EyeRoll: return 1400;
     default: return 0;
   }
 }
@@ -208,7 +233,7 @@ float Eyes::blinkFactor(uint32_t now) {
 }
 
 void Eyes::updateAnim(uint32_t now) {
-  mods_ = Mods{0, 0, 0, 0, 0, 1, 0, 1};
+  mods_ = Mods{0, 0, 0, 0, 0, 1, 0, 1, 0};
   if (anim_ == IdleAnim::None) return;
   const uint32_t dur = animDuration(anim_);
   const uint32_t t = now - animStart_;
@@ -250,6 +275,45 @@ void Eyes::updateAnim(uint32_t now) {
       mods_.happy = 0.6f * e;
       lookAt(0, 0, 300);
       break;
+    case IdleAnim::Nod:  // "yes": two dips
+      mods_.dyL = mods_.dyR = 11.0f * fabsf(sinf(t / 175.0f)) * e;
+      mods_.happy = 0.35f * e;
+      break;
+    case IdleAnim::Shake:  // "no"
+      lookAt(0.8f * sinf(t / 62.0f) * e, 0, 150);
+      mods_.browL = mods_.browR = -6 * e;
+      break;
+    case IdleAnim::Wink:
+      mods_.winkR = 0.92f * e;
+      mods_.happy = 0.45f * e;
+      mods_.browR = -4 * e;
+      break;
+    case IdleAnim::Laugh:
+      mods_.dyL = mods_.dyR = -7.0f * fabsf(sinf(t / 85.0f)) * e;
+      mods_.happy = 0.95f * e;
+      mods_.scale = 1.0f + 0.05f * e;
+      break;
+    case IdleAnim::Dizzy:
+      lookAt(0.8f * cosf(t / 110.0f) * e, 0.6f * sinf(t / 110.0f) * e, 150);
+      mods_.dyL = 4 * sinf(t / 90.0f) * e;
+      mods_.dyR = -4 * sinf(t / 90.0f) * e;
+      break;
+    case IdleAnim::Shy:
+      lookAt(-0.55f, 0.65f, 300);
+      mods_.happy = 0.55f * e;
+      mods_.scale = 1.0f - 0.08f * e;
+      mods_.lid = 0.2f * e;
+      break;
+    case IdleAnim::Pop:  // surprise: eyes jump big, brows fly up
+      mods_.scale = 1.0f + 0.22f * e;
+      mods_.browL = mods_.browR = 12 * e;
+      break;
+    case IdleAnim::EyeRoll: {
+      const float a = PI * (1.1f - 1.2f * min(1.0f, t / 1100.0f));
+      lookAt(cosf(a) * 0.85f, -fabsf(sinf(a)) * 0.85f, 150);
+      mods_.lid = 0.25f * e;
+      break;
+    }
     default:
       break;
   }
@@ -499,7 +563,7 @@ void Eyes::draw(TFT_eSprite &s, int cx, int cy, float scale) {
     l.w *= 1.0f + 0.04f * beat;
     r.w *= 1.0f + 0.04f * beat;
     l.lid = min(0.95f, l.lid + mods_.lid);
-    r.lid = min(0.95f, r.lid + mods_.lid);
+    r.lid = min(0.95f, r.lid + mods_.lid + mods_.winkR);
     l.happy = min(1.0f, l.happy + mods_.happy);
     r.happy = min(1.0f, r.happy + mods_.happy);
     l.yOff += mods_.dyL;

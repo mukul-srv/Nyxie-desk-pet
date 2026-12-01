@@ -71,6 +71,16 @@ void Brain::say(const String &text, Mood mood, uint32_t ms) {
   ms = constrain(ms, 1500UL, 20000UL);
   panel_.say(text, ms);
   setTempMood(mood, ms);
+  switch (mood) {
+    case Mood::Excited: eyes_.play(IdleAnim::Laugh); break;
+    case Mood::Happy: eyes_.play(IdleAnim::Nod); break;
+    case Mood::Love: eyes_.play(IdleAnim::Shy); break;
+    case Mood::Surprised: eyes_.play(IdleAnim::Pop); break;
+    case Mood::Angry: eyes_.play(IdleAnim::Shake); break;
+    case Mood::Sus: eyes_.play(IdleAnim::EyeRoll); break;
+    case Mood::Sleepy: eyes_.play(IdleAnim::Yawn); break;
+    default: eyes_.play(IdleAnim::Wink); break;
+  }
 }
 
 void Brain::setTempMood(Mood m, uint32_t ms) {
@@ -87,11 +97,13 @@ void Brain::setClaude(const String &state, const String &project) {
   } else if (state == "waiting") {
     if (claude_ != ClaudeState::Waiting) {
       claudeSince_ = now;
+      eyes_.play(IdleAnim::Pop);
       eyes_.lookAt(0, 0.2f, 3000);
       eyes_.blink();
     }
     claude_ = ClaudeState::Waiting;
   } else if (state == "done") {
+    if (claude_ == ClaudeState::Working) eyes_.play(IdleAnim::Nod);  // job done
     claude_ = ClaudeState::None;
     say("Claude finished! Go check it.", Mood::Happy, 5000);
   } else {
@@ -195,6 +207,7 @@ void Brain::tickTimer(uint32_t now) {
   if (!timerOn_ || timerPaused_ || static_cast<int32_t>(now - timerEnd_) < 0) return;
   timerOn_ = false;
   timerDoneAt_ = now ? now : 1;
+  eyes_.play(IdleAnim::Pop);
   say("Time's up, " + g_settings.name + "!", Mood::Excited, 6000);
   pushEvent("timer_done");
 }
@@ -315,9 +328,10 @@ Mood Brain::resolveMood(uint32_t now) {
       return tempMood_;
     }
     if (now > nextAnim_ && !eyes_.animating()) {
-      static const IdleAnim anims[] = {IdleAnim::LookAround, IdleAnim::Curious, IdleAnim::Wiggle,
-                                       IdleAnim::Yawn, IdleAnim::Peek};
-      eyes_.play(anims[esp_random() % 5]);
+      static const IdleAnim anims[] = {IdleAnim::LookAround, IdleAnim::Curious, IdleAnim::Wiggle, IdleAnim::Yawn,
+                                       IdleAnim::Peek,       IdleAnim::Wink,    IdleAnim::Shy,    IdleAnim::EyeRoll,
+                                       IdleAnim::Dizzy,      IdleAnim::Laugh};
+      eyes_.play(anims[esp_random() % (sizeof(anims) / sizeof(anims[0]))]);
       nextAnim_ = now + urand(9000, 22000);
     }
   }

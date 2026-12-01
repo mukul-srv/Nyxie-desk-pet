@@ -282,12 +282,7 @@ static void handleAnim() {
   JsonDocument doc;
   if (!parseBody(doc)) return;
   const String n = doc["name"] | "";
-  IdleAnim a = IdleAnim::None;
-  if (n == "lookaround") a = IdleAnim::LookAround;
-  else if (n == "curious") a = IdleAnim::Curious;
-  else if (n == "wiggle") a = IdleAnim::Wiggle;
-  else if (n == "yawn") a = IdleAnim::Yawn;
-  else if (n == "peek") a = IdleAnim::Peek;
+  const IdleAnim a = animFromName(n);
   if (a == IdleAnim::None) return sendErr("unknown anim");
   eyes.play(a);
   sendOk();

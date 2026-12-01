@@ -278,6 +278,7 @@ fn run(cfg: Config) {
     let mut last_ok = true;
     let mut last_pos_sent: Option<(u64, Instant)> = None;
     let mut pending_say: Option<(Say, Instant)> = None;
+    let mut spoken: Option<String> = None; // last line already voiced
 
     let mut art_key = String::new(); // track whose art the pet has
     let mut art_color: Option<String> = None;
@@ -346,7 +347,10 @@ fn run(cfg: Config) {
 
         while let Ok(ev) = rx.try_recv() {
             match ev {
-                server::AppEvent::TaskDone(title) => pending_say = Some((hype.task_done(now, &title), now)),
+                server::AppEvent::TaskDone(title) => {
+                    pending_say = Some((hype.task_done(now, &title), now));
+                    gesture(&device, "laugh");
+                }
                 server::AppEvent::Say(text) => {
                     pending_say = Some((Say { text, mood: "happy", ms: 5000, sound: sound::Sound::Blip }, now))
                 }
@@ -435,6 +439,7 @@ fn run(cfg: Config) {
                 match focus_warned {
                     None => {
                         focus_warned = Some(now);
+                        gesture(&device, "shake");
                         let text = format!("Focus mode! Not now, {}.", seen.label);
                         pending_say = Some((Say { text, mood: "angry", ms: 4000, sound: sound::Sound::Buzz }, now));
                     }
@@ -552,6 +557,7 @@ fn run(cfg: Config) {
         // Clicking the desktop pet flips the robot's screen.
         let clicks = overlay::take_view_clicks();
         if clicks > 0 && device.is_online() {
+            gesture(&device, "wink");
             let mut shown = None;
             for _ in 0..clicks.min(3) {
                 shown = device.set_view("next");
@@ -564,6 +570,18 @@ fn run(cfg: Config) {
                     _ => ("Face", "love"),
                 };
                 p.say(&format!("Robot: {label}"), mood, 1600);
+            }
+        }
+
+        if let Some((s, _)) = &pending_say {
+            if spoken.as_deref() != Some(s.text.as_str()) {
+                if prefs.sounds {
+                    sound::play(s.sound);
+                }
+                if prefs.voice {
+                    sound::speak(&s.text);
+                }
+                spoken = Some(s.text.clone());
             }
         }
 
@@ -601,14 +619,6 @@ fn run(cfg: Config) {
                 }
             }
             if last_ok {
-                if let Some((s, _)) = &pending_say {
-                    if prefs.sounds {
-                        sound::play(s.sound);
-                    }
-                    if prefs.voice {
-                        sound::speak(&s.text);
-                    }
-                }
                 last_payload = key;
                 last_pos_sent = Some((pos_ms, now));
                 pending_say = None;
@@ -617,6 +627,13 @@ fn run(cfg: Config) {
 
         let tick = if np.music.playing { 250 } else { 1000 };
         std::thread::sleep(Duration::from_millis(tick));
+    }
+}
+
+/// Plays a face gesture on the robot (nod, shake, wink, laugh, dizzy, shy, pop, eyeroll...).
+fn gesture(device: &device::Device, name: &str) {
+    if device.is_online() {
+        let _ = device.post("/api/anim", &json!({ "name": name }));
     }
 }
 
