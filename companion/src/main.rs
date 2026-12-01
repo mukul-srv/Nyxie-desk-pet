@@ -254,6 +254,7 @@ fn run(cfg: Config) {
     }));
     let (tx, rx) = std::sync::mpsc::channel::<server::AppEvent>();
     ai::spawn_inbox_watcher(shared.clone(), tx.clone());
+    voice::start_server();
     server::start(shared.clone(), tx, cfg.host.clone());
 
     let pet = cfg.overlay.then(overlay::start);

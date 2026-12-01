@@ -374,14 +374,17 @@ pub fn bulk_tasks(shared: &SharedRef, text: &str) -> (Vec<String>, bool) {
             "required": ["title", "minutes"] } } }, "required": ["tasks"] });
         let msgs = [
             json!({ "role": "system", "content": format!(
-                "Extract every actionable task from the user's text. Today is {today}. One task per item; short \
+                "Extract EVERY actionable task from the user's text into the tasks array; never stop after the \
+                 first. A line can hold several tasks (split on commas / 'and'). Today is {today}. Short \
                  imperative titles (max 8 words); keep the user's language. minutes = the time the user gave \
                  ('2h' = 120), else a realistic guess: errands 10-15, calls 15, chores 30, study/coding 60. \
                  due: 'today' for today/tonight/now, 'tomorrow', or YYYY-MM-DD for weekdays/dates; empty if no time \
                  is mentioned. important = false by default; true ONLY for '!!', urgent, exam, deadline or due within \
                  2 days. deep_focus = true for studying, coding, writing, assignments; false for errands and calls. \
                  Skip non-tasks.") }),
-            json!({ "role": "user", "content": text }),
+            json!({ "role": "user", "content": format!(
+                "{text}\n\n(That's {} line(s); return all the tasks.)",
+                text.lines().filter(|l| !l.trim().is_empty()).count()) }),
         ];
         if let Ok(v) = ollama_chat(&msgs, None, Some(&schema)) {
             if let Ok(parsed) = serde_json::from_str::<Value>(v["message"]["content"].as_str().unwrap_or("")) {

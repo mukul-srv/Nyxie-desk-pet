@@ -58,8 +58,78 @@ fn hidden(cmd: &mut Command) -> &mut Command {
     cmd.creation_flags(NO_WINDOW)
 }
 
+const STT_PORT: u16 = 8178;
+
+/// Keeps whisper-server running (model stays loaded) so each question is
+/// ~0.5 s instead of reloading the model every time.
+pub fn start_server() {
+    std::thread::spawn(|| loop {
+        // Already running (e.g. left over from a previous Bell)? Reuse it.
+        if std::net::TcpStream::connect(("127.0.0.1", STT_PORT)).is_ok() {
+            std::thread::sleep(std::time::Duration::from_secs(30));
+            continue;
+        }
+        let Some(exe) = whisper_exe() else {
+            std::thread::sleep(std::time::Duration::from_secs(60));
+            continue;
+        };
+        let server = exe.with_file_name("whisper-server.exe");
+        let model = ai_dir().join("whisper").join(STT_MODEL);
+        if !server.exists() || !model.exists() {
+            return;
+        }
+        let threads = std::thread::available_parallelism().map(|n| n.get().min(8)).unwrap_or(4).to_string();
+        let child = hidden(&mut Command::new(&server))
+            .arg("-m")
+            .arg(&model)
+            .args(["--host", "127.0.0.1", "--port", &STT_PORT.to_string(), "-t", &threads, "-l", "en", "-nt", "-ac", "768"])
+            .current_dir(server.parent().unwrap_or(Path::new(".")))
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn();
+        match child {
+            Ok(mut c) => {
+                crate::log("whisper-server up");
+                let _ = c.wait(); // restart if it dies
+            }
+            Err(e) => {
+                crate::log(&format!("whisper-server failed: {e}"));
+                return;
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_secs(5));
+    });
+}
+
+fn transcribe_server(wav: &[u8]) -> Option<String> {
+    const B: &str = "----bellboundary7f3a";
+    let mut body = Vec::with_capacity(wav.len() + 512);
+    body.extend_from_slice(
+        format!("--{B}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.wav\"\r\nContent-Type: audio/wav\r\n\r\n")
+            .as_bytes(),
+    );
+    body.extend_from_slice(wav);
+    body.extend_from_slice(
+        format!("\r\n--{B}\r\nContent-Disposition: form-data; name=\"response_format\"\r\n\r\njson\r\n--{B}--\r\n").as_bytes(),
+    );
+    let v: Value = ureq::AgentBuilder::new()
+        .timeout(std::time::Duration::from_secs(60))
+        .build()
+        .post(&format!("http://127.0.0.1:{STT_PORT}/inference"))
+        .set("Content-Type", &format!("multipart/form-data; boundary={B}"))
+        .send_bytes(&body)
+        .ok()?
+        .into_json()
+        .ok()?;
+    let t = v["text"].as_str()?.replace(['\n', '\r'], " ");
+    Some(t.split_whitespace().filter(|w| !w.starts_with('[')).collect::<Vec<_>>().join(" "))
+}
+
 /// 16 kHz mono WAV bytes -> text.
 pub fn transcribe(wav: &[u8]) -> Result<String, String> {
+    if let Some(t) = transcribe_server(wav) {
+        return Ok(t);
+    }
     let exe = whisper_exe().ok_or("speech-to-text not installed")?;
     let model = ai_dir().join("whisper").join(STT_MODEL);
     let tmp = std::env::temp_dir().join(format!("bell-stt-{}.wav", std::process::id()));
