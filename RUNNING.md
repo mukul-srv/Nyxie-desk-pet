@@ -109,7 +109,7 @@ All local, in `%APPDATA%\deskpet\ai\`:
 
 | Part | What | Get it |
 |---|---|---|
-| Speech-to-text | whisper.cpp `whisper-bin-x64.zip` + `ggml-small.en.bin` | unzip to `ai\whisper\`, model in `ai\whisper\` |
+| Speech-to-text | whisper.cpp GPU build `whisper-bin-win-cuda-12.4.0-x64.zip` → `ai\whisper-cuda\` (CPU `whisper-bin-x64.zip` → `ai\whisper\` as fallback) + `ggml-small.en.bin` in `ai\whisper\` | Bell keeps `whisper-server` running on 127.0.0.1:8178 |
 | Voice | Piper `piper_windows_amd64.zip` + `en_US-lessac-medium.onnx` (+ `.json`) | unzip to `ai\piper\`, voice in `ai\voices\` |
 | Brain | Ollama `qwen2.5:7b` (falls back to `qwen2.5:3b`) | `ollama pull qwen2.5:7b` |
 
