@@ -3,3 +3,6 @@ firmware/.pio/
 firmware/.vscode/
 *.log
 .playwright-mcp/
+vault/.obsidian/workspace*.json
+vault/Voice/.obsidian/workspace*.json
+vault/**/.trash/
