@@ -257,6 +257,7 @@ fn run(cfg: Config) {
     ai::spawn_inbox_watcher(shared.clone(), tx.clone());
     voice::start_server();
     voice::start_tts_server();
+    voice::start_rvc_server();
     wake::start(shared.clone(), tx.clone());
     server::start(shared.clone(), tx, cfg.host.clone());
 

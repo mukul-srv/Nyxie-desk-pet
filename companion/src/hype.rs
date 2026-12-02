@@ -51,6 +51,45 @@ fn persona_lines(p: &str, kind: &str) -> &'static [&'static str] {
         ("kawaii", "generic") => &["Ganbatte, {name}!", "You can do it! Fighting!"],
         ("kawaii", "nudge") => &["Ehh? {label} for {m} min... back to work?", "Mou~ {name}, focus please!"],
         ("kawaii", "done") => &["Yatta! {task} done!", "Sugoi! Another one cleared!"],
+        // Prime: a noble robot leader and mentor. Calm conviction, never silly.
+        ("prime", "greet") => &[
+            "Good morning, {name}. A new day. A new mission. Let us begin.",
+            "{name}. I am ready when you are. Today, we build something that matters.",
+            "The day is yours to shape, {name}. Choose your first objective.",
+        ],
+        ("prime", "back") => &[
+            "Welcome back, {name}. The mission continues.",
+            "You have returned. Good. There is still much to do, and I believe in you.",
+        ],
+        ("prime", "code_start") => &[
+            "The forge is lit, {name}. Let us create.",
+            "Focus your mind. Great things are built one line at a time.",
+            "Engage. This is where your future is written.",
+        ],
+        ("prime", "code_hype") => &[
+            "{m} minutes of unbroken focus. That is the discipline of a leader.",
+            "Steady, {name}. Every line you write makes you stronger.",
+            "{m} minutes. Few would hold this course. You do.",
+            "Do not slow down now, {name}. You are closer than you think.",
+        ],
+        ("prime", "generic") => &[
+            "No mission is too great when we face it together.",
+            "Fear is not the enemy, {name}. Standing still is.",
+            "Your potential is greater than any obstacle in your path.",
+            "Stand tall, {name}. The future belongs to those who keep going.",
+            "Rest when the mission is done. Not before.",
+            "I have seen what you can do. Now show yourself.",
+        ],
+        ("prime", "nudge") => &[
+            "{name}. {m} minutes on {label}. Your mission is waiting.",
+            "A warrior chooses the battle that matters. {label} can wait.",
+            "{m} minutes adrift, {name}. Return to your post.",
+        ],
+        ("prime", "done") => &[
+            "\"{task}\" is complete. Well fought, {name}.",
+            "Objective secured: {task}. I am proud of you.",
+            "{task}, done. One step closer to who you are meant to be.",
+        ],
         (_, "greet") => &["Let's go, {name}! I've got your back.", "Hey {name}! Big day. Let's cook."],
         (_, "back") => &["Welcome back, {name}! Let's go!", "There you are! Let's get it."],
         (_, "code_start") => CODE_START,

@@ -107,12 +107,35 @@ fn context(shared: &SharedRef) -> String {
     )
 }
 
+/// How Bell talks, per personality (prefs.personality). Replies are also spoken aloud.
+fn persona_style(p: &str, name: &str) -> String {
+    match p {
+        "prime" => format!(
+            "You speak as a noble, ancient robot leader and mentor to {name}: calm, deep conviction, measured \
+             sentences with weight, never sarcastic, silly or slangy. You treat {name}'s work as a mission worth \
+             fighting for and you lift them up: name their strength, their purpose and the progress they have \
+             made, then point them at the next step. Speak with gravity and warmth, like a commander who truly \
+             believes in the person in front of him. Use plain words, no movie quotes or catchphrases, no emojis."
+        ),
+        "bro" => "You talk like a hyped, loyal gym-bro friend: casual slang, big energy.".into(),
+        "coach" => "You talk like a no-nonsense sports coach: direct, brief, focused on execution.".into(),
+        "butler" => "You talk like a polished British butler: courteous, dry wit, calls them sir.".into(),
+        "chill" => "You talk in a calm, low-key way: gentle and reassuring.".into(),
+        "kawaii" => "You talk like a cheerful anime sidekick: cute, upbeat, the odd Japanese word.".into(),
+        _ => "Be warm, playful and upbeat.".into(),
+    }
+}
+
 fn system_prompt(shared: &SharedRef) -> String {
-    let name = shared.lock().unwrap().store.prefs.name.clone();
+    let (name, persona) = {
+        let sh = shared.lock().unwrap();
+        (sh.store.prefs.name.clone(), sh.store.prefs.personality.clone())
+    };
+    let style = persona_style(&persona, &name);
     format!(
         "You are Bell, a tiny desk robot and study buddy for {name}. You live on their laptop and on a little \
-         screen on their desk. Be warm, playful and SHORT: 1-3 sentences, no lists unless asked, no markdown \
-         headings. When the user asks you to do something (add tasks, set a timer, play/pause/skip music, \
+         screen on their desk. {style} Your replies are spoken aloud, so keep them SHORT: 1-3 sentences, no \
+         lists unless asked, no markdown, no symbols. When the user asks you to do something (add tasks, set a timer, play/pause/skip music, \
          remind them, start focus or pomodoro, change your screen, make a face), call the matching tool, then \
          confirm in a few words. Never invent tool results.\n\n{}",
         context(shared)

@@ -833,6 +833,15 @@ impl Pet {
         ];
         const TIMERS: [(&str, u32); 6] = [("1 min", 60), ("5 min", 300), ("10 min", 600), ("15 min", 900), ("25 min", 1500), ("1 hour", 3600)];
         const VIEWS: [(&str, &str); 6] = [("Face", "face"), ("Spotify", "music"), ("Clock", "clock"), ("Focus", "focus"), ("Life in weeks", "life"), ("Auto", "auto")];
+        // Trained RVC voices (voice-rvc/voices/*) first, then the built-in Kokoro ones.
+        let rvc = crate::voice::rvc_voices();
+        let n_rvc = rvc.len();
+        let voices: Vec<(String, String)> = rvc
+            .into_iter()
+            .map(|(id, label)| (format!("{label} - trained voice"), format!("rvc:{id}")))
+            .chain(VOICES.iter().map(|(n, id)| (n.to_string(), id.to_string())))
+            .take(29) // ids 70..98
+            .collect();
         unsafe {
             let m = CreatePopupMenu();
             let tm = CreatePopupMenu();
@@ -864,8 +873,13 @@ impl Pet {
             }
             let wake_on = crate::wake::ENABLED.load(std::sync::atomic::Ordering::Relaxed);
             let vmenu = CreatePopupMenu();
-            for (i, (name, _)) in VOICES.iter().enumerate() {
-                AppendMenuW(vmenu, MF_STRING, VOICE0 + i, wide(name).as_ptr());
+            let cur_voice = crate::voice::current_voice();
+            for (i, (name, id)) in voices.iter().enumerate() {
+                let flags = MF_STRING | if *id == cur_voice { MF_CHECKED } else { 0 };
+                AppendMenuW(vmenu, flags, VOICE0 + i, wide(name).as_ptr());
+                if i + 1 == n_rvc {
+                    AppendMenuW(vmenu, MF_SEPARATOR, 0, std::ptr::null());
+                }
             }
             AppendMenuW(vmenu, MF_SEPARATOR, 0, std::ptr::null());
             AppendMenuW(vmenu, MF_STRING, STYLE, wide("Toggle commanding effect").as_ptr());
@@ -911,9 +925,9 @@ impl Pet {
                         *p = Some((String::new(), next.to_string()));
                     }
                 }
-                c if (VOICE0..VOICE0 + VOICES.len()).contains(&c) => {
+                c if (VOICE0..VOICE0 + voices.len()).contains(&c) => {
                     if let Ok(mut p) = VOICE_PICK.lock() {
-                        *p = Some((VOICES[c - VOICE0].1.to_string(), String::new()));
+                        *p = Some((voices[c - VOICE0].1.clone(), String::new()));
                     }
                 }
                 LYRICS => self.prefs.lyrics = !self.prefs.lyrics,

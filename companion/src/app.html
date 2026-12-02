@@ -162,7 +162,7 @@ html.native ::-webkit-scrollbar-track{background:#000}
       <button onclick="askSend('Make a funny face')">Funny face</button>
     </div>
     <div class="msgs" id="msgs"></div>
-    <div class="composer"><button class="mic" id="micbtn" title="Talk (Ctrl+Space)" onclick="micToggle()"><svg viewBox="0 0 24 24"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V22h2v-3.08A7 7 0 0 0 19 12h-2z"/></svg></button><textarea id="askin" rows="1" placeholder="Talk to Bell... (Enter to send, Shift+Enter for new line)"></textarea><button class="pri" onclick="askSend()">Send</button></div>
+    <div class="composer"><button class="mic" id="micbtn" title="Talk (or hold Alt+Space anywhere)" onclick="micToggle()"><svg viewBox="0 0 24 24"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V22h2v-3.08A7 7 0 0 0 19 12h-2z"/></svg></button><textarea id="askin" rows="1" placeholder="Talk to Bell... (Enter to send, Shift+Enter for new line)"></textarea><button class="pri" onclick="askSend()">Send</button></div>
     <div class="level" id="level"><i></i></div>
   </div>
 </section>
@@ -314,7 +314,7 @@ html.native ::-webkit-scrollbar-track{background:#000}
 <div class="toast" id="toast"></div>
 <script>
 const $=s=>document.querySelector(s);let S=null;
-const PERS={hype:"Hype",bro:"Bro",coach:"Coach",butler:"Butler",chill:"Chill",kawaii:"Kawaii"};
+const PERS={prime:"Prime",hype:"Hype",bro:"Bro",coach:"Coach",butler:"Butler",chill:"Chill",kawaii:"Kawaii"};
 const CATC={code:"#7fe6ff",video:"#ff5a46",social:"#ff69b4",chat:"#a99cff",music:"#6ef0a0",game:"#ffa520",browse:"#5aaeff",other:"#7f8d99"};
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const dur=m=>m<60?m+"m":Math.floor(m/60)+"h "+String(m%60).padStart(2,"0")+"m";
@@ -457,8 +457,6 @@ async function micStop(){if(!REC)return;const r=REC;REC=null;r.proc.disconnect()
   if(!j.ok){toast(j.err||"couldn't hear you");return}const t=(j.text||"").trim();if(t.length<2){toast("didn't catch that");return}
   askSend(t,true)}catch(e){$("#micbtn").classList.remove("busy");toast("speech failed")}}
 function micToggle(){REC?micStop():micStart()}
-document.addEventListener("keydown",e=>{if(e.ctrlKey&&e.code==="Space"){e.preventDefault();
- document.querySelector('nav a[data-p="ask"]').click();micToggle()}});
 // askSend(text, spoken): spoken -> Bell answers out loud
 const _askSend=askSend;askSend=async function(t,spoken){if(!spoken)return _askSend(t);
  const text=t.trim();$("#sugg").style.display="none";bubble("user",text);const typ=bubble("bot","");typ.classList.add("typing");typ.innerHTML="<i></i><i></i><i></i>";

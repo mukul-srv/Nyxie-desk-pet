@@ -1,4 +1,4 @@
-//! Local speech: whisper.cpp for speech-to-text, Piper for a natural voice.
+//! Local speech: whisper.cpp for speech-to-text; Kokoro / Piper / trained RVC voices out.
 //! Binaries + models live in %APPDATA%\deskpet\ai\ (see RUNNING.md).
 
 use std::path::{Path, PathBuf};
@@ -52,7 +52,9 @@ pub fn status() -> Value {
     let tts = piper_exe().is_some() && ai_dir().join("voices").join(VOICE).exists();
     let kokoro = std::net::TcpStream::connect(("127.0.0.1", 8179)).is_ok();
     let (v, st) = CFG.lock().map(|c| c.clone()).unwrap_or_default();
-    json!({ "stt": stt, "tts": tts || kokoro, "engine": if kokoro { "kokoro" } else { "piper" },
+    let rvc = rvc_selected().is_some() && rvc_up();
+    json!({ "stt": stt, "tts": tts || kokoro || rvc, "engine": if rvc { "rvc" } else if kokoro { "kokoro" } else { "piper" },
+            "rvc_voices": rvc_voices().into_iter().map(|(id, label)| json!({ "id": format!("rvc:{id}"), "label": label })).collect::<Vec<_>>(),
             "voice": if kokoro { v } else { VOICE.trim_end_matches(".onnx").to_string() }, "style": st, "muted": muted() })
 }
 
@@ -235,13 +237,121 @@ pub fn start_tts_server() {
 
 fn kokoro_wav(text: &str) -> Option<Vec<u8>> {
     let (voice, style) = CFG.lock().ok()?.clone();
-    let voice = if voice.is_empty() { "am_onyx".to_string() } else { voice };
+    let voice = if voice.is_empty() || voice.starts_with("rvc:") { "am_onyx".to_string() } else { voice };
     let style = if style.is_empty() { "commanding".to_string() } else { style };
     let resp = ureq::AgentBuilder::new()
         .timeout(std::time::Duration::from_secs(40))
         .build()
         .post(&format!("http://127.0.0.1:{TTS_PORT}/tts"))
         .send_json(json!({ "text": text, "voice": voice, "style": style }))
+        .ok()?;
+    let mut buf = Vec::new();
+    std::io::Read::read_to_end(&mut resp.into_reader(), &mut buf).ok()?;
+    (buf.len() > 44).then_some(buf)
+}
+
+// ---------------------------------------------------------------- trained (RVC) voices
+//
+// voice-rvc/ (repo root) runs base TTS -> RVC voice conversion -> sound design on the
+// GPU. Each folder in voice-rvc/voices/ is a voice; picking "rvc:<folder>" in the menu
+// starts the server (voice-rvc/.venv) and routes speech through it.
+
+const RVC_PORT: u16 = 8180;
+
+fn rvc_dir() -> PathBuf {
+    if let Ok(d) = std::env::var("BELL_RVC_DIR") {
+        return PathBuf::from(d);
+    }
+    let local = ai_dir().join("voice-rvc");
+    if local.exists() {
+        return local;
+    }
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("voice-rvc")
+}
+
+/// (folder id, label) for each trained voice: folders in voice-rvc/voices/ with a .pth.
+pub fn rvc_voices() -> Vec<(String, String)> {
+    let Ok(rd) = std::fs::read_dir(rvc_dir().join("voices")) else { return Vec::new() };
+    let mut out: Vec<(String, String)> = rd
+        .flatten()
+        .filter(|e| e.path().is_dir())
+        .filter_map(|e| {
+            let dir = e.path();
+            let has_pth = std::fs::read_dir(&dir).ok()?.flatten().any(|f| f.path().extension().is_some_and(|x| x == "pth"));
+            if !has_pth {
+                return None;
+            }
+            let id = e.file_name().to_string_lossy().to_string();
+            let label = std::fs::read_to_string(dir.join("voice.json"))
+                .ok()
+                .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+                .and_then(|j| j["label"].as_str().map(String::from))
+                .unwrap_or_else(|| id.clone());
+            Some((id, label))
+        })
+        .collect();
+    out.sort();
+    out
+}
+
+/// Voice id from prefs: a Kokoro id ("am_onyx") or "rvc:<folder>".
+pub fn current_voice() -> String {
+    CFG.lock().map(|c| c.0.clone()).unwrap_or_default()
+}
+
+fn rvc_selected() -> Option<String> {
+    current_voice().strip_prefix("rvc:").map(String::from)
+}
+
+fn rvc_up() -> bool {
+    let addr = std::net::SocketAddr::from(([127, 0, 0, 1], RVC_PORT));
+    std::net::TcpStream::connect_timeout(&addr, std::time::Duration::from_millis(250)).is_ok()
+}
+
+/// Keeps the RVC voice server running while a trained voice is selected. It only
+/// starts when needed (it holds ~0.7 GB of GPU memory). Until it's warm (~30 s on
+/// first start) Bell falls back to Kokoro.
+pub fn start_rvc_server() {
+    std::thread::spawn(|| loop {
+        let Some(voice) = rvc_selected() else {
+            std::thread::sleep(std::time::Duration::from_secs(3));
+            continue;
+        };
+        if rvc_up() {
+            std::thread::sleep(std::time::Duration::from_secs(15));
+            continue;
+        }
+        let dir = rvc_dir();
+        let py = dir.join(".venv").join("Scripts").join("python.exe");
+        if !py.exists() || !dir.join("server.py").exists() {
+            std::thread::sleep(std::time::Duration::from_secs(60));
+            continue;
+        }
+        let log = std::fs::File::create(dir.join("server.log")).ok();
+        let mut cmd = Command::new(&py);
+        hidden(&mut cmd).arg("server.py").current_dir(&dir).env("VOICE", &voice).env("PYTHONWARNINGS", "ignore");
+        match log.as_ref().and_then(|f| Some((f.try_clone().ok()?, f.try_clone().ok()?))) {
+            Some((o, e)) => cmd.stdout(o).stderr(e),
+            None => cmd.stdout(Stdio::null()).stderr(Stdio::null()),
+        };
+        match cmd.spawn() {
+            Ok(mut c) => {
+                crate::log(&format!("rvc voice server starting ({voice})"));
+                let _ = c.wait();
+                crate::log("rvc voice server exited");
+            }
+            Err(e) => crate::log(&format!("rvc voice server failed: {e}")),
+        }
+        std::thread::sleep(std::time::Duration::from_secs(10));
+    });
+}
+
+fn rvc_wav(text: &str, voice: &str) -> Option<Vec<u8>> {
+    let resp = ureq::AgentBuilder::new()
+        .timeout(std::time::Duration::from_secs(90))
+        .build()
+        .post(&format!("http://127.0.0.1:{RVC_PORT}/tts"))
+        .send_json(json!({ "text": text, "voice": voice }))
         .ok()?;
     let mut buf = Vec::new();
     std::io::Read::read_to_end(&mut resp.into_reader(), &mut buf).ok()?;
@@ -295,7 +405,9 @@ pub fn speak(text: &str) {
                     break;
                 }
                 let wav = std::env::temp_dir().join(format!("bell-say-{}-{gen}-{i}.wav", std::process::id()));
-                let ok = match kokoro_wav(part) {
+                // Trained RVC voice if selected and its server is up; else Kokoro; else Piper.
+                let bytes = rvc_selected().filter(|_| rvc_up()).and_then(|v| rvc_wav(part, &v)).or_else(|| kokoro_wav(part));
+                let ok = match bytes {
                     Some(bytes) => std::fs::write(&wav, bytes).is_ok(),
                     None => piper_wav(part, &wav),
                 };

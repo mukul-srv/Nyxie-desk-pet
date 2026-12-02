@@ -128,3 +128,14 @@ All local, in `%APPDATA%\deskpet\ai\`:
 - Wake word: always-on mic (local VAD + whisper). "Hey Bell, <command>" or "Hey Bell" … then the command.
   "Quiet" / "shut up" / "stop talking" / "don't speak" → cuts Bell off and mutes; "Hey Bell, you can talk" → unmutes.
   Toggle in the pet menu ("Listen for 'Hey Bell'", "Mute Bell's voice"). Debug: set `BELL_WAKE_DEBUG=1`.
+
+### Trained voices (RVC) + Prime persona
+
+- `voice-rvc/` (repo root): Kokoro → your trained RVC v2 model → body shift + sound design. Python 3.10 venv in
+  `voice-rvc\.venv`. Full guide: [voice-rvc/README.md](voice-rvc/README.md).
+- One folder per voice in `voice-rvc\voices\<name>\` (`.pth`, `.index`, `voice.json`). New voice →
+  `python tune.py <name>` → shows up in right-click → Voice as "<label> - trained voice".
+- Picking one makes Bell start `voice-rvc\server.py` on 127.0.0.1:8180 (log `voice-rvc\server.log`, ~30 s
+  warm-up). Bell speaks with Kokoro until it's up, or if it dies.
+- Personality **Prime** (app → Personality): noble robot-mentor lines and AI chat style. Current setup:
+  personality `prime`, voice `rvc:prime`.
