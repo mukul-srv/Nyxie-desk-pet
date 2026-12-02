@@ -13,6 +13,7 @@
 
 mod activity;
 mod ai;
+mod prime;
 mod voice;
 mod wake;
 mod appwin;
@@ -258,6 +259,7 @@ fn run(cfg: Config) {
     voice::start_server();
     voice::start_tts_server();
     voice::start_rvc_server();
+    voice::set_prerender(prime::all_lines(&shared.lock().unwrap().store.prefs.name));
     wake::start(shared.clone(), tx.clone());
     server::start(shared.clone(), tx, cfg.host.clone());
 

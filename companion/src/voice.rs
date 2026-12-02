@@ -257,6 +257,30 @@ fn kokoro_wav(text: &str) -> Option<Vec<u8>> {
 // starts the server (voice-rvc/.venv) and routes speech through it.
 
 const RVC_PORT: u16 = 8180;
+static PRERENDER: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// Fixed lines (Prime quotes, speeches...) the voice server renders ahead of time,
+/// so they play with no delay. Chunked exactly the way `speak` chunks them.
+pub fn set_prerender(texts: Vec<String>) {
+    if let Ok(mut p) = PRERENDER.lock() {
+        *p = texts;
+    }
+}
+
+fn send_prerender(voice: &str) {
+    let chunks: Vec<String> = PRERENDER.lock().map(|p| p.iter().flat_map(|t| sentences(t)).collect()).unwrap_or_default();
+    if chunks.is_empty() {
+        return;
+    }
+    let n = chunks.len();
+    let ok = ureq::AgentBuilder::new()
+        .timeout(std::time::Duration::from_secs(5))
+        .build()
+        .post(&format!("http://127.0.0.1:{RVC_PORT}/prerender"))
+        .send_json(json!({ "texts": chunks, "voice": voice }))
+        .is_ok();
+    crate::log(&format!("rvc prerender: {n} lines queued ({ok})"));
+}
 
 fn rvc_dir() -> PathBuf {
     if let Ok(d) = std::env::var("BELL_RVC_DIR") {
@@ -312,7 +336,26 @@ fn rvc_up() -> bool {
 /// starts when needed (it holds ~0.7 GB of GPU memory). Until it's warm (~30 s on
 /// first start) Bell falls back to Kokoro.
 pub fn start_rvc_server() {
-    std::thread::spawn(|| loop {
+    // Pre-render watcher: once the server answers, hand it the fixed lines (again
+    // after any restart). Separate thread: the keeper below blocks on the child process.
+    std::thread::spawn(|| {
+        let mut warmed: Option<String> = None;
+        loop {
+            std::thread::sleep(std::time::Duration::from_secs(5));
+            match rvc_selected() {
+                Some(v) if rvc_up() => {
+                    if warmed.as_deref() != Some(v.as_str()) {
+                        send_prerender(&v);
+                        warmed = Some(v);
+                    }
+                }
+                Some(_) => warmed = None,
+                None => {}
+            }
+        }
+    });
+    std::thread::spawn(|| {
+        loop {
         let Some(voice) = rvc_selected() else {
             std::thread::sleep(std::time::Duration::from_secs(3));
             continue;
@@ -343,6 +386,7 @@ pub fn start_rvc_server() {
             Err(e) => crate::log(&format!("rvc voice server failed: {e}")),
         }
         std::thread::sleep(std::time::Duration::from_secs(10));
+        }
     });
 }
 
@@ -382,7 +426,20 @@ fn piper_wav(text: &str, out: &Path) -> bool {
 /// Speaks `text` in the background (Kokoro, else Piper). Lines queue up and never
 /// overlap; nothing happens while muted.
 pub fn speak(text: &str) {
+    speak_with(text, None);
+}
+
+/// Like `speak`, and calls `on_start` the moment the first audio starts playing
+/// (or right away if nothing will play), so text can appear in sync with the voice.
+pub fn speak_with(text: &str, on_start: Option<Box<dyn FnOnce() + Send>>) {
+    let mut on_start = on_start;
+    let mut fire = move || {
+        if let Some(f) = on_start.take() {
+            f();
+        }
+    };
     if muted() {
+        fire();
         return;
     }
     let text: String = text
@@ -391,6 +448,7 @@ pub fn speak(text: &str) {
         .filter(|c| c.is_alphanumeric() || " .,!?'-:;%".contains(*c))
         .collect();
     if text.trim().is_empty() {
+        fire();
         return;
     }
     let gen = GEN.load(Ordering::Relaxed);
@@ -419,6 +477,7 @@ pub fn speak(text: &str) {
         for wav in wrx.into_iter().flatten() {
             if GEN.load(Ordering::Relaxed) == gen && !muted() {
                 SPEAKING.store(true, Ordering::Relaxed);
+                fire();
                 crate::sound::play_wav_sync(&wav);
                 SPEAKING.store(false, Ordering::Relaxed);
                 if let Ok(mut t) = SPOKE_AT.lock() {
@@ -427,6 +486,7 @@ pub fn speak(text: &str) {
             }
             let _ = std::fs::remove_file(&wav);
         }
+        fire(); // nothing played (muted mid-way, or every engine failed)
     });
 }
 
@@ -439,8 +499,9 @@ fn sentences(text: &str) -> Vec<String> {
         if matches!(ch, '.' | '!' | '?') && cur.trim().len() > 1 {
             let piece = cur.trim().to_string();
             cur.clear();
+            let merge_ok = out.len() > 1; // keep the first sentence alone so the voice starts sooner
             match out.last_mut() {
-                Some(last) if last.len() < 40 => {
+                Some(last) if last.len() < 40 && merge_ok => {
                     last.push(' ');
                     last.push_str(&piece);
                 }

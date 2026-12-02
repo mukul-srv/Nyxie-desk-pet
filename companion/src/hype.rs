@@ -71,6 +71,8 @@ fn persona_lines(p: &str, kind: &str) -> &'static [&'static str] {
             "Steady, {name}. Every line you write makes you stronger.",
             "{m} minutes. Few would hold this course. You do.",
             "Do not slow down now, {name}. You are closer than you think.",
+            "{m} minutes in the fire. This is how steel is made.",
+            "Locked in for {m} minutes. The mission is in good hands. Yours.",
         ],
         ("prime", "generic") => &[
             "No mission is too great when we face it together.",
@@ -79,6 +81,12 @@ fn persona_lines(p: &str, kind: &str) -> &'static [&'static str] {
             "Stand tall, {name}. The future belongs to those who keep going.",
             "Rest when the mission is done. Not before.",
             "I have seen what you can do. Now show yourself.",
+            "Discipline today. Freedom tomorrow. Hold the line, {name}.",
+            "The future you want is watching. Do not keep it waiting.",
+            "Comfort has never built anything worth remembering. Push.",
+            "Every hour you give this, {name}, is a brick in the fortress of your future.",
+            "They will doubt you. Let your work answer them.",
+            "You were built for harder battles than this one.",
         ],
         ("prime", "nudge") => &[
             "{name}. {m} minutes on {label}. Your mission is waiting.",

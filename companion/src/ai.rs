@@ -115,7 +115,8 @@ fn persona_style(p: &str, name: &str) -> String {
              sentences with weight, never sarcastic, silly or slangy. You treat {name}'s work as a mission worth \
              fighting for and you lift them up: name their strength, their purpose and the progress they have \
              made, then point them at the next step. Speak with gravity and warmth, like a commander who truly \
-             believes in the person in front of him. Use plain words, no movie quotes or catchphrases, no emojis."
+             believes in the person in front of him. When {name} is tired, doubting or asks for motivation, give \
+             one powerful original line that makes them want to get up and work. Plain words, no emojis."
         ),
         "bro" => "You talk like a hyped, loyal gym-bro friend: casual slang, big energy.".into(),
         "coach" => "You talk like a no-nonsense sports coach: direct, brief, focused on execution.".into(),
@@ -346,6 +347,12 @@ fn run_tool(shared: &SharedRef, tx: &Sender<AppEvent>, name: &str, a: &Value) ->
 
 /// One chat turn (with up to 3 rounds of tool calls). `history` = [{role, content}].
 pub fn chat(shared: &SharedRef, tx: &Sender<AppEvent>, history: &[Value]) -> Result<(String, Vec<String>), String> {
+    // Prime commands (roll out, motivate me, speech...) answer instantly, no model call.
+    let last_user = history.iter().rev().find(|m| m["role"] == "user").and_then(|m| m["content"].as_str()).unwrap_or("");
+    if let Some(line) = crate::prime::quick(shared, tx, last_user) {
+        crate::log(&format!("prime: \"{last_user}\""));
+        return Ok((line, vec!["prime".into()]));
+    }
     let mut msgs = vec![json!({ "role": "system", "content": system_prompt(shared) })];
     for m in history.iter().rev().take(12).rev() {
         let role = m["role"].as_str().unwrap_or("user");
@@ -559,7 +566,12 @@ pub fn handle(mut req: Request, shared: SharedRef, tx: Sender<AppEvent>) {
             match chat(&shared, &tx, &hist) {
                 Ok((reply, did)) => {
                     if body["speak"] == true {
-                        crate::voice::speak(&reply);
+                        // Hold the text until the voice actually starts, so they land together.
+                        let (stx, srx) = std::sync::mpsc::channel::<()>();
+                        crate::voice::speak_with(&reply, Some(Box::new(move || {
+                            let _ = stx.send(());
+                        })));
+                        let _ = srx.recv_timeout(std::time::Duration::from_secs(30));
                     }
                     json!({ "ok": true, "reply": reply, "did": did })
                 }
