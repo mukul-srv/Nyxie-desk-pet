@@ -41,6 +41,17 @@ fn ensure_hotspot() {
     });
 }
 
+/// Fire-and-forget POST to the robot (3 s timeout, own thread). False = robot not known.
+/// The only robot call path for commands / menus / gestures: never blocks a lock or the UI.
+pub fn post_async(path: &str, body: serde_json::Value) -> bool {
+    let Some(base) = current_base() else { return false };
+    let url = format!("{base}{path}");
+    std::thread::spawn(move || {
+        let _ = ureq::post(&url).timeout(Duration::from_secs(3)).send_json(body);
+    });
+    true
+}
+
 fn publish_base(b: &str) {
     if let Ok(mut g) = CURRENT_BASE.lock() {
         *g = b.to_string();

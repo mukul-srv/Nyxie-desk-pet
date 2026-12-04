@@ -98,6 +98,75 @@ fn persona_lines(p: &str, kind: &str) -> &'static [&'static str] {
             "Objective secured: {task}. I am proud of you.",
             "{task}, done. One step closer to who you are meant to be.",
         ],
+        // Modi style: grand Hindi orator, motivation only (no politics).
+        ("modi", "greet") => &["नमस्ते दोस्त! आज का दिन नए संकल्प का दिन है!", "सुप्रभात! चलिए आज कुछ बड़ा करते हैं!", "मित्रों, नमस्कार! आज इतिहास लिखेंगे।"],
+        ("modi", "back") => &["स्वागत है! काम आपका इंतज़ार कर रहा है।", "आप लौट आए! अब रुकना नहीं है।", "वापसी शानदार है, दोस्त!"],
+        ("modi", "code_start") => &["Code का समय! आत्मनिर्भर developer बनिए!", "Editor खुल गया। अब इतिहास लिखा जाएगा!"],
+        ("modi", "code_hype") => &[
+            "{m} मिनट का focus! ये है असली ताकत!",
+            "शाबाश! {m} मिनट से लगातार मेहनत!",
+            "रुकिए मत, मंज़िल करीब है!",
+        ],
+        ("modi", "generic") => &[
+            "मेहनत का कोई विकल्प नहीं!",
+            "पानी पीजिए। स्वस्थ शरीर में स्वस्थ code!",
+            "दोस्त, आप कर सकते हैं!",
+            "संकल्प से सिद्धि तक!",
+            "एक task, एक जीत। बस इतना ही।",
+        ],
+        ("modi", "nudge") => &["{m} मिनट से {label}? काम आपका इंतज़ार कर रहा है!", "दोस्त, {label} बाद में, पहले काम!"],
+        ("modi", "done") => &["{task} पूरा हुआ! तालियाँ!", "शाबाश! {task} हो गया। एक कदम और आगे!"],
+        // All Might: booming, fearless hero. Big laugh, always smiling, "young man".
+        ("allmight", "greet") => &[
+            "I am here! Good morning, young man!",
+            "Fear not, young man! Why? Because I am here!",
+            "Ha ha ha! Good morning, young man! Fear not, today is going to be a great day!",
+            "Rise and shine, young man! A hero's day starts now!",
+            "Fear not, young man! Whatever today throws at us, we smash through it together!",
+        ],
+        ("allmight", "back") => &[
+            "Ha ha ha! You're back! Now the real work begins, young man!",
+            "Welcome back, young man! Recharged and ready? Splendid!",
+        ],
+        ("allmight", "code_start") => &[
+            "Detroit Smash! Time to code, young man!",
+            "The editor is open! Time to go beyond, young man!",
+            "Ha ha! Code time! Show this bug what a hero looks like!",
+            "Fear not, young man! No problem can stand against a focused hero!",
+        ],
+        ("allmight", "code_hype") => &[
+            "{m} minutes of focus! Now THAT is the power of a hero!",
+            "Ha ha ha! {m} minutes and still going strong! Splendid, young man!",
+            "Keep it up, young man! Every line you write makes you mightier!",
+            "{m} minutes! Your limits are already behind you!",
+            "Do not stop now, young man! Further! Go beyond!",
+            "{m} minutes of hard work. I knew you had it in you!",
+        ],
+        ("allmight", "generic") => &[
+            "Go beyond! Plus Ultra!",
+            "Young man, you can become a hero!",
+            "It's fine now. Why? Because I am here!",
+            "Fear not, young man! You've got this!",
+            "Ha ha ha! Keep smiling, young man. Heroes always smile!",
+            "Stand tall, young man! A hero never gives up!",
+            "Your limits? Just a line to cross. Go beyond!",
+            "One more push, young man! That is how heroes are made!",
+            "Ha ha! Struggling means you are growing. Splendid!",
+            "Chin up, chest out, young man! Let's go!",
+            "A smile and a little courage can beat any problem, young man!",
+            "Drink some water, young man! Even heroes need to refuel!",
+            "I believe in you, young man! Now believe in yourself!",
+        ],
+        ("allmight", "nudge") => &[
+            "Young man! {m} minutes on {label}? A hero's work is waiting!",
+            "Ha ha! {label} can wait, young man. Back to the mission!",
+            "{m} minutes adrift, young man! Fear not, it is never too late to get back up!",
+        ],
+        ("allmight", "done") => &[
+            "Ha ha ha! \"{task}\" is done! Splendid work, young man!",
+            "Smashed it! {task}, complete! That's my hero!",
+            "{task}, done! You went beyond, young man!",
+        ],
         (_, "greet") => &["Let's go, {name}! I've got your back.", "Hey {name}! Big day. Let's cook."],
         (_, "back") => &["Welcome back, {name}! Let's go!", "There you are! Let's get it."],
         (_, "code_start") => CODE_START,
@@ -172,10 +241,15 @@ impl Hype {
         }
     }
 
+    pub fn persona(&self) -> &str {
+        &self.persona
+    }
+
     pub fn set_persona(&mut self, persona: &str, name: &str) {
         self.persona = persona.to_string();
-        if !name.is_empty() {
-            self.name = name.to_string();
+        let addr = crate::prime::address(persona, name);
+        if !addr.is_empty() {
+            self.name = addr;
         }
     }
 
@@ -183,7 +257,7 @@ impl Hype {
     pub fn line(&mut self, kind: &str, act: Option<&Activity>, minutes: u64, task: &str) -> String {
         let lines = persona_lines(&self.persona.clone(), kind);
         let l = lines[self.rand(lines.len())];
-        let mut s = l.replace("{name}", &self.name).replace("{m}", &minutes.to_string()).replace("{task}", task);
+        let mut s = crate::prime::fill_name(l, &self.name).replace("{m}", &minutes.to_string()).replace("{task}", task);
         if let Some(a) = act {
             s = s.replace("{label}", &a.label);
         }

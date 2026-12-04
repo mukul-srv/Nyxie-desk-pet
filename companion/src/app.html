@@ -6,7 +6,7 @@
 <style>
 :root{--bg:#000;--card:#0a0a0b;--card2:#101011;--line:#1d1d20;--txt:#f5f5f3;--dim:#8a8a90;--mute:#5d5d63;
 --acc:#f5f5f3;--acc2:#c9c9c4;--ok:#f5f5f3;--warn:#ff6b5a;--r:20px;--field:#070708}
-*{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--txt);font-family:"Plus Jakarta Sans",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+*{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--txt);font-family:"Plus Jakarta Sans",system-ui,"Nirmala UI",sans-serif;-webkit-font-smoothing:antialiased}
 body{background:radial-gradient(900px 480px at 50% -20%,rgba(255,255,255,.05),transparent 60%),var(--bg);min-height:100vh}
 .shell{display:grid;grid-template-columns:220px 1fr;min-height:100vh}
 nav{border-right:1px solid var(--line);padding:26px 16px;position:sticky;top:0;height:100vh;display:flex;flex-direction:column;gap:4px}
@@ -291,6 +291,20 @@ html.native ::-webkit-scrollbar-track{background:#000}
         <button class="ghost" onclick="view('auto')"><b>Auto</b><span>let Bell decide</span></button>
       </div>
       <div class="tog" style="margin-top:12px"><div><b>Full screen</b><div class="hint" style="margin:0">hide the robot's bottom strip</div></div><div class="switch" id="fullsw" onclick="fullscreen()"></div></div></div>
+    <div class="card c12"><h2>Face</h2>
+      <div class="seg" id="facestyle"><button data-f="character" onclick="faceStyle('character')">Character<span class="hint" style="display:block;margin:0">All Might / Prime / Modi</span></button><button data-f="themed" onclick="faceStyle('themed')">Themed eyes<span class="hint" style="display:block;margin:0">original + their hair / helmet</span></button><button data-f="classic" onclick="faceStyle('classic')">Vanilla<span class="hint" style="display:block;margin:0">the plain eyes</span></button></div>
+      <div class="hint" style="margin:14px 0 6px">Robot eye colour (vanilla / themed eyes)</div>
+      <div class="row" style="gap:8px;flex-wrap:wrap" id="eyecols"></div>
+      <div class="hint" style="margin:14px 0 6px">Play an animation</div>
+      <div class="row" style="gap:8px;flex-wrap:wrap" id="anims"></div></div>
+    <div class="card c12"><h2>Show on the robot <span class="hint" style="margin:0;letter-spacing:0;text-transform:none">image, GIF or video (first 60 s, 8 fps)</span></h2>
+      <div class="row" style="gap:10px;flex-wrap:wrap">
+        <input type="file" id="mfile" accept="image/*,video/*,.gif" style="display:none" onchange="mediaUpload(this.files[0])">
+        <button class="pri" onclick="$('#mfile').click()">Upload &amp; show</button>
+        <button class="ghost" onclick="mediaStop()">Back to face</button>
+        <span class="hint" id="mstat" style="margin:0"></span>
+      </div>
+      <div class="list" id="mlist" style="margin-top:12px"></div></div>
     <div class="card c12"><h2>Mood</h2><div class="row" style="flex-wrap:wrap" id="moods"></div></div>
   </div>
 </section>
@@ -314,7 +328,7 @@ html.native ::-webkit-scrollbar-track{background:#000}
 <div class="toast" id="toast"></div>
 <script>
 const $=s=>document.querySelector(s);let S=null;
-const PERS={prime:"Prime",hype:"Hype",bro:"Bro",coach:"Coach",butler:"Butler",chill:"Chill",kawaii:"Kawaii"};
+const PERS={prime:"Prime",allmight:"All Might",modi:"Modi",hype:"Hype",bro:"Bro",coach:"Coach",butler:"Butler",chill:"Chill",kawaii:"Kawaii"};
 const CATC={code:"#7fe6ff",video:"#ff5a46",social:"#ff69b4",chat:"#a99cff",music:"#6ef0a0",game:"#ffa520",browse:"#5aaeff",other:"#7f8d99"};
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const dur=m=>m<60?m+"m":Math.floor(m/60)+"h "+String(m%60).padStart(2,"0")+"m";
@@ -389,6 +403,24 @@ async function poll(){try{S=await (await fetch("/api/state")).json();render()}ca
 
 // ---- Ask Bell ----
 let CHAT=[];let aiReady=false;
+const EYECOLS=[["ice","#7fe6ff"],["mint","#7fffbe"],["sunset","#ff9559"],["sakura","#ffa3d6"],["matrix","#55ff7b"],["mono","#ffffff"]];
+const ANIMS=["rainbow","starry","glitch","cry","laugh","wink","nod","shake","dizzy","shy","pop","eyeroll","yawn","lookaround","curious","wiggle","peek"];
+function faceUi(){const P=S&&S.prefs;if(!P)return;
+ // New persona = fresh chat, so the old character's lines don't leak into the new one.
+ if(window._lastP!==P.personality){if(window._lastP!==undefined){CHAT.length=0}window._lastP=P.personality}document.querySelectorAll("#facestyle button").forEach(b=>b.classList.toggle("on",b.dataset.f===(P.face_style||"character")))}
+async function faceStyle(f){await api("POST","/api/prefs",{face_style:f});faceUi();toast({classic:"vanilla eyes",themed:"themed eyes",character:"character face"}[f])}
+async function eyeCol(t){try{const r=await fetch("/pet/api/settings",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({theme:t})});const j=await r.json();toast(j.ok===false?"pet offline":"eyes: "+t)}catch(e){toast("pet offline")}}
+async function petAnim(n){try{const r=await fetch("/pet/api/anim",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:n})});const j=await r.json();toast(j.ok===false?(j.err||"pet offline"):n)}catch(e){toast("pet offline")}}
+setTimeout(()=>{const E=$("#eyecols");if(E)E.innerHTML=EYECOLS.map(([t,c])=>`<button class="sm ghost" onclick="eyeCol('${t}')"><span style="display:inline-block;width:12px;height:12px;border-radius:50%;background:${c};margin-right:6px;vertical-align:-1px"></span>${t}</button>`).join("");const A=$("#anims");if(A)A.innerHTML=ANIMS.map(n=>`<button class="sm ghost" onclick="petAnim('${n}')">${n}</button>`).join("");faceUi()},400);
+setInterval(faceUi,2000);
+let MEDIA={items:[],playing:null};
+function mediaRender(){const L=$("#mlist");if(!L)return;L.innerHTML=MEDIA.items.length?MEDIA.items.map(m=>{const on=MEDIA.playing===m.id;const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));return `<div class="item"><div class="grow"><b>${esc(m.name)}</b><div class="hint" style="margin:0">${m.kind} · ${m.frames} frame${m.frames===1?"":"s"}${on?" · <b>on the robot</b>":""}</div></div><button class="sm ${on?"ghost":"pri"}" onclick="${on?"mediaStop()":`mediaPlay('${m.id}')`}">${on?"Stop":"Show"}</button><button class="sm ghost" onclick="mediaDel('${m.id}')">Delete</button></div>`}).join(""):'<div class="hint">Nothing uploaded yet.</div>'}
+async function mediaLoad(){try{MEDIA=await (await fetch("/api/media")).json();mediaRender()}catch(e){}}
+async function mediaUpload(f){if(!f)return;$("#mstat").textContent="Converting "+f.name+"...";try{const r=await fetch("/api/media/upload?name="+encodeURIComponent(f.name),{method:"POST",body:f});const j=await r.json();if(j.ok===false){$("#mstat").textContent="Couldn't use that: "+j.err;return}MEDIA=j;mediaRender();$("#mstat").textContent="On the robot now";toast("showing on the robot")}catch(e){$("#mstat").textContent="Upload failed"}$("#mfile").value=""}
+async function mediaPlay(id){MEDIA=await api2("/api/media/play",{id});mediaRender();toast("showing on the robot")}
+async function mediaStop(){MEDIA=await api2("/api/media/stop");mediaRender();toast("back to the face")}
+async function mediaDel(id){const r=await fetch("/api/media/"+encodeURIComponent(id),{method:"DELETE"});MEDIA=await r.json();mediaRender()}
+setTimeout(mediaLoad,300);
 async function api2(u,b){const r=await fetch(u,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b||{})});return r.json()}
 function aiFace(t){$("#aiface").classList.toggle("think",t)}
 async function aiStatus(){try{const j=await (await fetch("/api/ai/status")).json();aiReady=j.ready;$("#aistat").textContent=j.ready?("brain: "+j.model+" (local)"):("brain offline: "+j.why)}catch(e){$("#aistat").textContent="brain offline"}}

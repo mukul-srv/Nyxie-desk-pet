@@ -51,6 +51,21 @@ fn enable_dark_menus(hwnd: HWND) {
     }
 }
 
+/// Face style picked from the menu (character / themed / classic), drained by the main loop.
+static FACE_PICK: Mutex<Option<String>> = Mutex::new(None);
+pub fn take_face_pick() -> Option<String> {
+    FACE_PICK.lock().ok()?.take()
+}
+
+const FACES: [(&str, &str); 3] = [("Character face", "character"), ("Themed eyes (original + features)", "themed"), ("Vanilla eyes", "classic")];
+const EYE_THEMES: [(&str, &str); 6] =
+    [("Ice blue", "ice"), ("Mint", "mint"), ("Sunset orange", "sunset"), ("Sakura pink", "sakura"), ("Matrix green", "matrix"), ("White", "mono")];
+const ROBOT_ANIMS: [&str; 12] = ["rainbow", "starry", "glitch", "cry", "laugh", "wink", "nod", "shake", "dizzy", "shy", "pop", "eyeroll"];
+
+fn robot_post(path: &str, body: serde_json::Value) {
+    crate::device::post_async(path, body);
+}
+
 /// Voice picked from the menu: (voice id, style), drained by the main loop.
 static VOICE_PICK: Mutex<Option<(String, String)>> = Mutex::new(None);
 static WAKE_SET: Mutex<Option<bool>> = Mutex::new(None);
@@ -114,6 +129,8 @@ struct Feed {
     artist: String,
     lyric: String,
     line_ms: u32,
+    persona: String,
+    face_style: String,
 }
 
 #[derive(Clone)]
@@ -132,6 +149,18 @@ impl Overlay {
         f.say_text = text.to_string();
         f.say_mood = mood.to_string();
         f.say_ms = ms;
+    }
+    pub fn set_face_style(&self, style: &str) {
+        let mut f = self.0.lock().unwrap();
+        if f.face_style != style {
+            f.face_style = style.to_string();
+        }
+    }
+    pub fn set_persona(&self, persona: &str) {
+        let mut f = self.0.lock().unwrap();
+        if f.persona != persona {
+            f.persona = persona.to_string();
+        }
     }
     pub fn set_claude(&self, state: &str, project: &str) {
         let mut f = self.0.lock().unwrap();
@@ -216,6 +245,98 @@ impl Prefs {
 struct Text {
     font: fontdue::Font,
     cache: HashMap<(char, u32), (fontdue::Metrics, Vec<u8>)>,
+    /// Hindi: Segoe UI has no Devanagari and fontdue can't shape it (matras, conjuncts).
+    /// Lines with Devanagari are shaped with rustybuzz and drawn with Nirmala UI.
+    hi: Option<HiFont>,
+}
+
+struct HiFont {
+    bytes: Vec<u8>,
+    index: u32,
+    font: fontdue::Font,
+    cache: HashMap<(u16, u32), (fontdue::Metrics, Vec<u8>)>,
+}
+
+impl HiFont {
+    fn load(dir: &str) -> Option<HiFont> {
+        let bytes = std::fs::read(format!("{dir}\\Fonts\\Nirmala.ttc")).ok()?;
+        // Prefer the bold face (matches segoeuib), else regular Nirmala UI.
+        let n = rustybuzz::ttf_parser::fonts_in_collection(&bytes).unwrap_or(1);
+        let mut pick: Option<(u32, i32)> = None;
+        for i in 0..n {
+            let Ok(face) = rustybuzz::ttf_parser::Face::parse(&bytes, i) else { continue };
+            let full = face
+                .names()
+                .into_iter()
+                .filter(|nm| nm.name_id == rustybuzz::ttf_parser::name_id::FULL_NAME)
+                .find_map(|nm| nm.to_string())
+                .unwrap_or_default();
+            let score = match full.as_str() {
+                "Nirmala UI Bold" => 3,
+                "Nirmala UI" => 2,
+                f if f.starts_with("Nirmala UI") => 1,
+                _ => 0,
+            };
+            if score > 0 && pick.is_none_or(|(_, s)| score > s) {
+                pick = Some((i, score));
+            }
+        }
+        let index = pick.map(|p| p.0).unwrap_or(0);
+        let font = fontdue::Font::from_bytes(bytes.as_slice(), fontdue::FontSettings { collection_index: index, ..Default::default() }).ok()?;
+        crate::log(&format!("overlay: Hindi font Nirmala.ttc face {index}"));
+        Some(HiFont { bytes, index, font, cache: HashMap::new() })
+    }
+
+    /// (glyph id, x offset px, y offset px, advance px) per glyph.
+    fn shape(&self, s: &str, px: f32) -> Vec<(u16, f32, f32, f32)> {
+        let Some(face) = rustybuzz::Face::from_slice(&self.bytes, self.index) else { return Vec::new() };
+        let scale = px / face.units_per_em() as f32;
+        let mut buf = rustybuzz::UnicodeBuffer::new();
+        buf.push_str(s);
+        let gb = rustybuzz::shape(&face, &[], buf);
+        gb.glyph_infos()
+            .iter()
+            .zip(gb.glyph_positions())
+            .map(|(i, p)| (i.glyph_id as u16, p.x_offset as f32 * scale, p.y_offset as f32 * scale, p.x_advance as f32 * scale))
+            .collect()
+    }
+
+    fn glyph(&mut self, id: u16, px: f32) -> (fontdue::Metrics, Vec<u8>) {
+        let key = (id, (px * 4.0) as u32);
+        if self.cache.len() > 2000 {
+            self.cache.clear();
+        }
+        let font = &self.font;
+        self.cache.entry(key).or_insert_with(|| font.rasterize_indexed(id, key.1 as f32 / 4.0)).clone()
+    }
+}
+
+fn blit(pm: &mut Pixmap, m: &fontdue::Metrics, bmp: &[u8], gx: i32, gy: i32, col: [u8; 4]) {
+    let (pw, ph) = (pm.width() as i32, pm.height() as i32);
+    let data = pm.data_mut();
+    for row in 0..m.height as i32 {
+        let yy = gy + row;
+        if yy < 0 || yy >= ph {
+            continue;
+        }
+        for colx in 0..m.width as i32 {
+            let xx = gx + colx;
+            if xx < 0 || xx >= pw {
+                continue;
+            }
+            let cov = bmp[(row * m.width as i32 + colx) as usize] as u32;
+            if cov == 0 {
+                continue;
+            }
+            let sa = cov * col[3] as u32 / 255;
+            let i = ((yy * pw + xx) * 4) as usize;
+            let inv = 255 - sa;
+            for c in 0..3 {
+                data[i + c] = ((col[c] as u32 * sa + data[i + c] as u32 * inv) / 255) as u8;
+            }
+            data[i + 3] = (sa + data[i + 3] as u32 * inv / 255) as u8;
+        }
+    }
 }
 
 impl Text {
@@ -224,7 +345,7 @@ impl Text {
         for f in ["segoeuib.ttf", "seguisb.ttf", "segoeui.ttf", "arialbd.ttf", "arial.ttf"] {
             if let Ok(bytes) = std::fs::read(format!("{dir}\\Fonts\\{f}")) {
                 if let Ok(font) = fontdue::Font::from_bytes(bytes, fontdue::FontSettings::default()) {
-                    return Some(Text { font, cache: HashMap::new() });
+                    return Some(Text { font, cache: HashMap::new(), hi: HiFont::load(&dir) });
                 }
             }
         }
@@ -241,11 +362,27 @@ impl Text {
     }
 
     fn width(&mut self, s: &str, px: f32) -> f32 {
+        if let Some(hi) = self.hi.as_ref().filter(|_| crate::hindi::has_devanagari(s)) {
+            return hi.shape(s, px).iter().map(|g| g.3).sum();
+        }
         s.chars().map(|c| self.glyph(c, px).0.advance_width).sum()
     }
 
     /// Draws `s` with its baseline at `y`. `col` is straight (non-premultiplied) RGBA.
     fn draw(&mut self, pm: &mut Pixmap, s: &str, x: f32, y: f32, px: f32, col: [u8; 4]) {
+        if crate::hindi::has_devanagari(s) {
+            if let Some(hi) = self.hi.as_mut() {
+                let mut pen = x;
+                for (id, dx, dy, adv) in hi.shape(s, px) {
+                    let (m, bmp) = hi.glyph(id, px);
+                    let gx = (pen + dx + m.xmin as f32).round() as i32;
+                    let gy = (y - dy - (m.height as i32 + m.ymin) as f32).round() as i32;
+                    blit(pm, &m, &bmp, gx, gy, col);
+                    pen += adv;
+                }
+                return;
+            }
+        }
         let (pw, ph) = (pm.width() as i32, pm.height() as i32);
         let mut pen = x;
         for ch in s.chars() {
@@ -557,6 +694,7 @@ struct Pet {
     hwnd: HWND,
     prefs: Prefs,
     face: Face,
+    face_style: String,
     text: Option<Text>,
     t0: Instant,
 
@@ -821,6 +959,9 @@ impl Pet {
         const MUTE: usize = 67;
         const STYLE: usize = 68;
         const VOICE0: usize = 70; // + index into VOICES
+        const FACE0: usize = 200; // + index into FACES
+        const EYE0: usize = 210; // + index into EYE_THEMES
+        const ANIM0: usize = 230; // + index into ROBOT_ANIMS
         const VOICES: [(&str, &str); 8] = [
             ("Onyx - deep, commanding", "am_onyx"),
             ("Fenrir - bold", "am_fenrir"),
@@ -887,6 +1028,23 @@ impl Pet {
             AppendMenuW(m, MF_STRING | if wake_on { MF_CHECKED } else { 0 }, WAKE, wide("Listen for 'Hey Bell'").as_ptr());
             AppendMenuW(m, MF_STRING | if crate::voice::muted() { MF_CHECKED } else { 0 }, MUTE, wide("Mute Bell's voice").as_ptr());
             AppendMenuW(m, MF_STRING | MF_POPUP, vmenu as usize, wide("Voice").as_ptr());
+            let fmenu = CreatePopupMenu();
+            let cur_face = if self.face_style.is_empty() { "character" } else { self.face_style.as_str() };
+            for (i, (name, id)) in FACES.iter().enumerate() {
+                AppendMenuW(fmenu, MF_STRING | if *id == cur_face { MF_CHECKED } else { 0 }, FACE0 + i, wide(name).as_ptr());
+            }
+            AppendMenuW(fmenu, MF_SEPARATOR, 0, std::ptr::null());
+            let emenu = CreatePopupMenu();
+            for (i, (name, _)) in EYE_THEMES.iter().enumerate() {
+                AppendMenuW(emenu, MF_STRING, EYE0 + i, wide(name).as_ptr());
+            }
+            AppendMenuW(fmenu, MF_STRING | MF_POPUP, emenu as usize, wide("Robot eye colour").as_ptr());
+            let amenu = CreatePopupMenu();
+            for (i, name) in ROBOT_ANIMS.iter().enumerate() {
+                AppendMenuW(amenu, MF_STRING, ANIM0 + i, wide(name).as_ptr());
+            }
+            AppendMenuW(fmenu, MF_STRING | MF_POPUP, amenu as usize, wide("Play animation on robot").as_ptr());
+            AppendMenuW(m, MF_STRING | MF_POPUP, fmenu as usize, wide("Face").as_ptr());
             AppendMenuW(m, MF_SEPARATOR, 0, std::ptr::null());
             AppendMenuW(m, MF_STRING, OPEN, wide("Open Bell app").as_ptr());
             AppendMenuW(m, MF_SEPARATOR, 0, std::ptr::null());
@@ -924,6 +1082,17 @@ impl Pet {
                     if let Ok(mut p) = VOICE_PICK.lock() {
                         *p = Some((String::new(), next.to_string()));
                     }
+                }
+                c if (FACE0..FACE0 + FACES.len()).contains(&c) => {
+                    if let Ok(mut p) = FACE_PICK.lock() {
+                        *p = Some(FACES[c - FACE0].1.to_string());
+                    }
+                }
+                c if (EYE0..EYE0 + EYE_THEMES.len()).contains(&c) => {
+                    robot_post("/api/settings", serde_json::json!({ "theme": EYE_THEMES[c - EYE0].1 }));
+                }
+                c if (ANIM0..ANIM0 + ROBOT_ANIMS.len()).contains(&c) => {
+                    robot_post("/api/anim", serde_json::json!({ "name": ROBOT_ANIMS[c - ANIM0] }));
                 }
                 c if (VOICE0..VOICE0 + voices.len()).contains(&c) => {
                     if let Ok(mut p) = VOICE_PICK.lock() {
@@ -1133,6 +1302,15 @@ impl Pet {
             None
         };
         self.face.set_gaze(gaze);
+        {
+            let (persona, style) = feed.lock().map(|f| (f.persona.clone(), f.face_style.clone())).unwrap_or_default();
+            let ch = crate::chars::Character::from_persona(&persona);
+            self.face_style = style.clone();
+            // character = full portrait, themed = original eyes + features, classic = vanilla eyes
+            self.face.set_character(if style == "character" || style.is_empty() { ch } else { None });
+            self.face.set_themed(if style == "themed" { ch } else { None });
+        }
+        self.face.set_talking(crate::voice::is_speaking());
         self.face.update(now);
 
         // Visibility: manual hide, fullscreen apps. Re-assert topmost now and then.
@@ -1343,6 +1521,7 @@ fn run(feed: Arc<Mutex<Feed>>) -> Result<(), String> {
             hwnd,
             prefs: prefs.clone(),
             face,
+            face_style: String::new(),
             text: Text::load(),
             t0: Instant::now(),
             scale: 1.0,

@@ -64,7 +64,7 @@ pub struct Habit {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Prefs {
     pub name: String,
-    /// hype | bro | coach | butler | chill | kawaii
+    /// prime | allmight | modi | hype | bro | coach | butler | chill | kawaii
     pub personality: String,
     pub sounds: bool,
     pub voice: bool,
@@ -81,6 +81,14 @@ pub struct Prefs {
     /// Always-on "Hey Bell" wake word.
     #[serde(default = "yes_pref")]
     pub wake: bool,
+    /// "character" = full All Might / Prime / Modi face; "themed" = original eyes + their features
+    /// (hair, helmet, beard); "classic" = vanilla eyes.
+    #[serde(default = "default_face_style")]
+    pub face_style: String,
+}
+
+fn default_face_style() -> String {
+    "character".into()
 }
 
 fn default_voice_name() -> String {
@@ -109,6 +117,7 @@ impl Default for Prefs {
             voice_name: default_voice_name(),
             voice_style: default_voice_style(),
             wake: true,
+            face_style: default_face_style(),
         }
     }
 }

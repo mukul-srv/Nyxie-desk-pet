@@ -62,6 +62,11 @@ pub fn start(shared: SharedRef, tx: Sender<AppEvent>, pet_host: String) {
     let proxy = ureq::AgentBuilder::new().timeout(Duration::from_secs(4)).build();
     std::thread::spawn(move || {
         for req in server.incoming_requests() {
+            if req.url().starts_with("/api/media") {
+                // Uploads + ffmpeg take seconds: own thread.
+                std::thread::spawn(move || crate::robot_media::handle(req));
+                continue;
+            }
             if req.url().starts_with("/api/ai/") {
                 // Model calls take seconds; don't stall the rest of the app.
                 let (sh, t) = (shared.clone(), tx.clone());
@@ -168,6 +173,9 @@ fn handle(mut req: Request, shared: &SharedRef, tx: &Sender<AppEvent>, proxy: &u
     }
 
     if let Some(rest) = path.strip_prefix("/pet/") {
+        if rest.starts_with("api/view") {
+            crate::robot_media::stop_stream(); // picking a screen ends a media stream
+        }
         let base = crate::device::current_base().unwrap_or_else(|| format!("http://{pet_host}"));
         let target = format!("{base}/{rest}");
         let res = if method == Method::Post {
@@ -357,6 +365,13 @@ fn handle(mut req: Request, shared: &SharedRef, tx: &Sender<AppEvent>, proxy: &u
                     }
                 }
                 sh.store.prefs = serde_json::from_value(prefs).map_err(|_| "bad prefs")?;
+                // Picking a character persona in the app also picks its trained voice (if installed).
+                if let Some(p) = body["personality"].as_str().filter(|p| crate::prime::is_character(p)) {
+                    if crate::voice::rvc_voices().iter().any(|(id, _)| id == p) {
+                        sh.store.prefs.voice_name = format!("rvc:{p}");
+                        sh.store.prefs.voice = true;
+                    }
+                }
             }
             (Method::Post, "/api/focus") => {
                 let mins = body["minutes"].as_u64().unwrap_or(0).min(240);

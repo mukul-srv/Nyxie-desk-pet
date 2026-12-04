@@ -274,6 +274,13 @@ pub struct Face {
     boot_open: f32,
     now: f32,
     rng: Rng,
+
+    /// Character face (persona with a trained voice) drawn instead of the eyes.
+    character: Option<crate::chars::Character>,
+    /// Original eyes + this character's features (helmet / hair / beard).
+    themed: Option<crate::chars::Character>,
+    talk_on: bool,
+    talk: f32,
 }
 
 impl Face {
@@ -320,7 +327,24 @@ impl Face {
             boot_open: 0.0,
             now: 0.0,
             rng: Rng::new(),
+            character: None,
+            themed: None,
+            talk_on: false,
+            talk: 0.0,
         }
+    }
+
+    pub fn set_character(&mut self, c: Option<crate::chars::Character>) {
+        self.character = c;
+    }
+
+    pub fn set_themed(&mut self, c: Option<crate::chars::Character>) {
+        self.themed = c;
+    }
+
+    /// Voice is playing: the character's mouth / vents move.
+    pub fn set_talking(&mut self, on: bool) {
+        self.talk_on = on;
     }
 
     pub fn set_mono(&mut self, on: bool) {
@@ -498,6 +522,7 @@ impl Face {
         self.hearts = approach(self.hearts, self.tgt.hearts, dt, 120.0);
         self.sparkles = approach(self.sparkles, self.tgt.sparkles, dt, 200.0);
         self.zzz = approach(self.zzz, self.tgt.zzz, dt, 300.0);
+        self.talk = approach(self.talk, if self.talk_on { 1.0 } else { 0.0 }, dt, 90.0);
         self.brows = approach(self.brows, self.tgt.brows, dt, 120.0);
         let tc = if !self.mono { self.tgt.color } else if self.tgt.hearts > 0.5 { LOVE } else { WHITE };
         for i in 0..3 {
@@ -574,16 +599,49 @@ impl Face {
         let breathe = (now / 1500.0).sin() * 2.0;
 
         let cy = cy + (breathe - 7.0 * beat) * k;
+        let anim = {
+            let joy: f32 = match self.mood {
+                Mood::Happy | Mood::Excited | Mood::Love => 1.0,
+                Mood::Music => 0.5,
+                _ => 0.0,
+            };
+            // Syllable-ish mouth flap while the voice plays.
+            let flap = (0.5 + 0.5 * (now / 85.0).sin()) * (0.55 + 0.45 * (now / 230.0).sin().abs());
+            let a = crate::chars::Anim {
+                now,
+                open: b * (1.0 - 0.75 * self.cur_l.lid.clamp(0.0, 1.0)),
+                look_x: self.look_x,
+                look_y: self.look_y,
+                mouth: self.talk * flap,
+                talk: self.talk,
+                joy: joy.max(self.sing_amt * 0.5),
+                sad: if self.mood == Mood::Sad { 1.0 } else { 0.0 },
+                sparkles: self.sparkles,
+            };
+            a
+        };
+        if let Some(ch) = self.character {
+            // Head sways with the gaze and bobs a little while talking.
+            let (hx, hy) = (cx + self.look_x * 8.0 * k, cy + self.look_y * 4.0 * k - anim.mouth * 1.5 * k);
+            crate::chars::draw(ch, layer, fx, hx, hy, k * 0.95, &anim);
+            return;
+        }
+
         let base_cx = cx;
         let cx = cx + 7.0 * (2.0 * std::f32::consts::PI * now / (2.0 * BEAT_MS)).sin() * self.sing_amt * k;
         let lpx = self.look_x * 34.0 * k;
         let lpy = self.look_y * 14.0 * k;
-        let l_scale = k * (1.0 - 0.07 * self.look_x);
-        let r_scale = k * (1.0 + 0.07 * self.look_x);
-        let col = rgba(self.col, 255);
+        // Themed faces shrink the eyes so the face around them shows.
+        let es = self.themed.map(crate::chars::themed_eye_scale).unwrap_or(1.0);
+        let l_scale = k * es * (1.0 - 0.07 * self.look_x);
+        let r_scale = k * es * (1.0 + 0.07 * self.look_x);
+        let col = match self.themed.and_then(crate::chars::themed_tint) {
+            Some(t) => rgba(t, 255),
+            None => rgba(self.col, 255),
+        };
 
-        let l_cx = cx - (self.gap / 2.0 + self.cur_l.w / 2.0) * k + lpx;
-        let r_cx = cx + (self.gap / 2.0 + self.cur_r.w / 2.0) * k + lpx;
+        let l_cx = cx - (self.gap / 2.0 + self.cur_l.w * es / 2.0) * k + lpx;
+        let r_cx = cx + (self.gap / 2.0 + self.cur_r.w * es / 2.0) * k + lpx;
         let eye_y = cy + lpy;
 
         if self.hearts > 0.5 {
@@ -611,12 +669,27 @@ impl Face {
             if self.brows > 0.15 {
                 let l_top = eye_y - self.cur_l.h * l_scale * self.mods.h_scale / 2.0 + l.y_off * l_scale;
                 let r_top = eye_y - self.cur_r.h * r_scale * self.mods.h_scale / 2.0 + r.y_off * r_scale;
-                self.brow(layer, l_cx, l_top, &l, l_scale, true, self.mods.brow_l, col);
-                self.brow(layer, r_cx, r_top, &r, r_scale, false, self.mods.brow_r, col);
+                let bcol = self.themed.and_then(crate::chars::themed_brow).map(|c| rgba(c, 255)).unwrap_or(col);
+                self.brow(layer, l_cx, l_top, &l, l_scale, true, self.mods.brow_l, bcol);
+                self.brow(layer, r_cx, r_top, &r, r_scale, false, self.mods.brow_r, bcol);
             }
         }
 
-        if self.mono && self.sing_amt < 0.6 {
+        if let Some(ch) = self.themed {
+            // Features are built around where the eyes really are this frame.
+            let g = crate::chars::EyeGeo {
+                lx: l_cx,
+                rx: r_cx,
+                y: eye_y,
+                lw: self.cur_l.w * l_scale,
+                lh: self.cur_l.h * l_scale * self.mods.h_scale,
+                rw: self.cur_r.w * r_scale,
+                rh: self.cur_r.h * r_scale * self.mods.h_scale,
+                k,
+            };
+            crate::chars::themed_back(ch, layer, &g, &anim);
+            crate::chars::themed_front(ch, layer, fx, &g, &anim);
+        } else if self.mono && self.sing_amt < 0.6 {
             let mut c = col;
             c.apply_opacity(1.0 - self.sing_amt / 0.6);
             self.idle_mouth(layer, cx, eye_y + 58.0 * k, k, c);
@@ -785,7 +858,7 @@ pub fn line(s: &mut Pixmap, x0: f32, y0: f32, x1: f32, y1: f32, w: f32, c: Color
     }
 }
 
-fn poly(s: &mut Pixmap, pts: &[(f32, f32)], c: Color, mode: BlendMode) {
+pub fn poly(s: &mut Pixmap, pts: &[(f32, f32)], c: Color, mode: BlendMode) {
     let mut pb = PathBuilder::new();
     pb.move_to(pts[0].0, pts[0].1);
     for p in &pts[1..] {

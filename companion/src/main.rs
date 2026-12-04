@@ -13,6 +13,10 @@
 
 mod activity;
 mod ai;
+mod commands;
+mod hindi;
+mod chars;
+mod robot_media;
 mod prime;
 mod voice;
 mod wake;
@@ -259,7 +263,10 @@ fn run(cfg: Config) {
     voice::start_server();
     voice::start_tts_server();
     voice::start_rvc_server();
-    voice::set_prerender(prime::all_lines(&shared.lock().unwrap().store.prefs.name));
+    {
+        let p = &shared.lock().unwrap().store.prefs;
+        voice::set_prerender(prime::all_lines(&p.name, &p.personality));
+    }
     wake::start(shared.clone(), tx.clone());
     server::start(shared.clone(), tx, cfg.host.clone());
 
@@ -276,6 +283,11 @@ fn run(cfg: Config) {
     let start = Instant::now();
     let mut tracker = Tracker::new(start);
     let mut hype = Hype::new(cfg.name.clone(), start);
+    {
+        // Persona before the first tick, so the startup greeting is in character.
+        let p = &shared.lock().unwrap().store.prefs;
+        hype.set_persona(&p.personality, &p.name);
+    }
     let mut last_tick = start;
     let mut last_save = start;
     let mut last_checks: Option<Instant> = None;
@@ -290,6 +302,9 @@ fn run(cfg: Config) {
     let mut last_pos_sent: Option<(u64, Instant)> = None;
     let mut pending_say: Option<(Say, Instant)> = None;
     let mut spoken: Option<String> = None; // last line already voiced
+    let mut last_voice: Option<String> = None; // voice_name last tick (switch -> hello)
+    let mut pending_chatter = false; // pending_say came from the hype engine (unprompted)
+    let mut chatter_spoken_at: Option<Instant> = None;
 
     let mut art_key = String::new(); // track whose art the pet has
     let mut art_color: Option<String> = None;
@@ -322,9 +337,11 @@ fn run(cfg: Config) {
         let minutes = tracker.minutes(now);
         let (hour, day) = win::local_hour_and_day();
 
-        if let Some(s) = hype.tick(now, &committed, minutes, transition.as_ref(), &np.music, hour, day) {
+        if let Some(mut s) = hype.tick(now, &committed, minutes, transition.as_ref(), &np.music, hour, day) {
+            s.text = prime::vary_opener(hype.persona(), &s.text);
             log(&format!("say [{}]: {}", s.mood, s.text));
             pending_say = Some((s, now));
+            pending_chatter = true;
         }
         // ---- everyday app: prefs, stats, app events, reminders, habits, focus ----
         let lt = win::local_now();
@@ -354,7 +371,27 @@ fn run(cfg: Config) {
             (sh.store.prefs.clone(), planner::plan(&sh.store, &lt))
         };
         last_tick = now;
+        // Voice and persona move together: a character voice always speaks as that character
+        // (Prime's voice must never read Modi's lines). Covers tray, app and API changes.
+        let prefs = {
+            let want = prime::persona_after_voice(&prefs.voice_name, &prefs.personality);
+            if want != prefs.personality {
+                let mut sh = shared.lock().unwrap();
+                sh.store.prefs.personality = want;
+                sh.store.save();
+                sh.store.prefs.clone()
+            } else {
+                prefs
+            }
+        };
+        if last_voice.as_deref().is_some_and(|v| v != prefs.voice_name) {
+            voice::set_muted(false);
+            voice::configure(&prefs.voice_name, &prefs.voice_style);
+            voice::speak(prime::hello(&prefs.personality));
+        }
+        last_voice = Some(prefs.voice_name.clone());
         hype.set_persona(&prefs.personality, &prefs.name);
+        voice::set_prerender(prime::all_lines(&prefs.name, &prefs.personality));
 
         // Voice + wake word follow prefs; menu toggles write back.
         voice::configure(&prefs.voice_name, &prefs.voice_style);
@@ -368,11 +405,12 @@ fn run(cfg: Config) {
             }
             sh.store.prefs.voice = true;
             sh.store.save();
-            voice::set_muted(false);
-            let line = format!("This is my new voice, {}.", prefs.name);
-            voice::configure(&sh.store.prefs.voice_name, &sh.store.prefs.voice_style);
-            drop(sh);
-            voice::speak(&line);
+            // The hello is said on the next tick, once the persona has followed the voice.
+        }
+        if let Some(f) = overlay::take_face_pick() {
+            let mut sh = shared.lock().unwrap();
+            sh.store.prefs.face_style = f;
+            sh.store.save();
         }
         if let Some(w) = overlay::take_wake_set() {
             let mut sh = shared.lock().unwrap();
@@ -411,7 +449,7 @@ fn run(cfg: Config) {
                         }
                     }
                     if prefs.voice && state == "waiting" {
-                        sound::speak(&format!("{}, Claude needs you.", prefs.name));
+                        sound::speak(&commands::claude_line(&prefs.personality, &prefs.name));
                     }
                 }
             }
@@ -441,7 +479,7 @@ fn run(cfg: Config) {
                     if r.kind == "once" {
                         r.enabled = false;
                     }
-                    fired = Some(r.text.clone());
+                    fired = Some(commands::reminder_line(&prefs.personality, &r.text));
                 }
             }
             if fired.is_none() {
@@ -549,6 +587,8 @@ fn run(cfg: Config) {
 
         if let Some(p) = &pet {
             p.set_mood(Hype::mood_for(&disp, disp_min));
+            p.set_persona(&prefs.personality);
+            p.set_face_style(&prefs.face_style);
             p.set_music(np.music.playing, &np.music.track, &np.music.artist, &lyric_cur, line_ms as u32);
             if let Some((s, t)) = &pending_say {
                 if overlay_said != Some(*t) {
@@ -575,6 +615,11 @@ fn run(cfg: Config) {
                 "left": plan.today.len() + usize::from(plan.now.is_some()),
             },
             "mood": Hype::mood_for(&disp, disp_min),
+            // Character face + mouth on the robot
+            // "" = original eyes (face_style classic)
+            "persona": prefs.personality,
+            "face": prefs.face_style,
+            "talk": voice::is_speaking(),
         });
         // Position isn't part of the change key (it changes constantly).
         let key = payload.to_string();
@@ -618,11 +663,18 @@ fn run(cfg: Config) {
                 if prefs.sounds {
                     sound::play(s.sound);
                 }
-                if prefs.voice {
+                // Unprompted pop-ups (hype lines) are SPOKEN at most once per 20 min; otherwise
+                // bubble only. Reminders, task done, replies and Claude alerts always speak.
+                let quiet = pending_chatter && chatter_spoken_at.is_some_and(|t| now.duration_since(t) < Duration::from_secs(20 * 60));
+                if prefs.voice && !quiet {
                     sound::speak(&s.text);
+                    if pending_chatter {
+                        chatter_spoken_at = Some(now);
+                    }
                 }
                 spoken = Some(s.text.clone());
             }
+            pending_chatter = false;
         }
 
         let since_send = last_send.map_or(Duration::MAX, |t| now.duration_since(t));
@@ -630,7 +682,8 @@ fn run(cfg: Config) {
         let backoff = if last_ok { Duration::ZERO } else { Duration::from_secs(5) };
         if (changed && since_send >= backoff) || since_send >= Duration::from_secs(5) {
             if let Some((s, _)) = &pending_say {
-                payload["say"] = json!({ "text": s.text, "mood": s.mood, "ms": s.ms });
+                // Robot font is ASCII-only: Hindi lines are transliterated.
+                payload["say"] = json!({ "text": hindi::for_robot(&s.text), "mood": s.mood, "ms": s.ms });
             }
             let events = device.send_state(&payload);
             last_ok = events.is_some();
@@ -665,7 +718,7 @@ fn run(cfg: Config) {
             }
         }
 
-        let tick = if np.music.playing { 250 } else { 1000 };
+        let tick = if np.music.playing || voice::is_speaking() { 250 } else { 1000 };
         std::thread::sleep(Duration::from_millis(tick));
     }
 }

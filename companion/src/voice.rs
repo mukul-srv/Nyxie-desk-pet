@@ -58,10 +58,17 @@ pub fn status() -> Value {
             "voice": if kokoro { v } else { VOICE.trim_end_matches(".onnx").to_string() }, "style": st, "muted": muted() })
 }
 
+/// Every helper (Kokoro, RVC, whisper, piper) runs hidden, at BELOW-NORMAL priority with a
+/// 4-thread cap: at full speed they starved the audio engine (static over Spotify).
 fn hidden(cmd: &mut Command) -> &mut Command {
     use std::os::windows::process::CommandExt;
-    cmd.creation_flags(NO_WINDOW)
+    const BELOW_NORMAL_PRIORITY_CLASS: u32 = 0x0000_4000;
+    for k in ["BELL_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS"] {
+        cmd.env(k, HELPER_THREADS);
+    }
+    cmd.creation_flags(NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS)
 }
+const HELPER_THREADS: &str = "4";
 
 const STT_PORT: u16 = 8178;
 
@@ -83,7 +90,7 @@ pub fn start_server() {
         if !server.exists() || !model.exists() {
             return;
         }
-        let threads = std::thread::available_parallelism().map(|n| n.get().min(8)).unwrap_or(4).to_string();
+        let threads = HELPER_THREADS.to_string();
         let child = hidden(&mut Command::new(&server))
             .arg("-m")
             .arg(&model)
@@ -139,7 +146,7 @@ pub fn transcribe(wav: &[u8]) -> Result<String, String> {
     let model = ai_dir().join("whisper").join(STT_MODEL);
     let tmp = std::env::temp_dir().join(format!("bell-stt-{}.wav", std::process::id()));
     std::fs::write(&tmp, wav).map_err(|e| e.to_string())?;
-    let threads = std::thread::available_parallelism().map(|n| n.get().min(8)).unwrap_or(4).to_string();
+    let threads = HELPER_THREADS.to_string();
     let out = hidden(Command::new(exe).args(["-m"]).arg(&model).arg("-f").arg(&tmp).args([
         "-nt", "-np", "-l", "en", "-t", &threads, "-bs", "1", "-ac", "768", "--prompt",
         "Bell, Spotify, pomodoro, stopwatch, timer, task, remind me.",
@@ -237,8 +244,16 @@ pub fn start_tts_server() {
 
 fn kokoro_wav(text: &str) -> Option<Vec<u8>> {
     let (voice, style) = CFG.lock().ok()?.clone();
-    let voice = if voice.is_empty() || voice.starts_with("rvc:") { "am_onyx".to_string() } else { voice };
-    let style = if style.is_empty() { "commanding".to_string() } else { style };
+    // Hindi text (Modi persona) can't go through an English voice: use Kokoro's Hindi voice.
+    let hindi = text.chars().any(|c| ('\u{0900}'..='\u{097F}').contains(&c));
+    let voice = if hindi {
+        "hm_omega".to_string()
+    } else if voice.is_empty() || voice.starts_with("rvc:") {
+        "am_onyx".to_string()
+    } else {
+        voice
+    };
+    let style = if hindi { "natural".to_string() } else if style.is_empty() { "commanding".to_string() } else { style };
     let resp = ureq::AgentBuilder::new()
         .timeout(std::time::Duration::from_secs(40))
         .build()
@@ -258,12 +273,17 @@ fn kokoro_wav(text: &str) -> Option<Vec<u8>> {
 
 const RVC_PORT: u16 = 8180;
 static PRERENDER: Mutex<Vec<String>> = Mutex::new(Vec::new());
+static PRERENDER_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// Fixed lines (Prime quotes, speeches...) the voice server renders ahead of time,
 /// so they play with no delay. Chunked exactly the way `speak` chunks them.
+/// Cheap to call every tick: only a changed set (persona or name switch) is re-sent.
 pub fn set_prerender(texts: Vec<String>) {
     if let Ok(mut p) = PRERENDER.lock() {
-        *p = texts;
+        if *p != texts {
+            *p = texts;
+            PRERENDER_GEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
     }
 }
 
@@ -339,14 +359,15 @@ pub fn start_rvc_server() {
     // Pre-render watcher: once the server answers, hand it the fixed lines (again
     // after any restart). Separate thread: the keeper below blocks on the child process.
     std::thread::spawn(|| {
-        let mut warmed: Option<String> = None;
+        let mut warmed: Option<(String, u64)> = None;
         loop {
             std::thread::sleep(std::time::Duration::from_secs(5));
             match rvc_selected() {
                 Some(v) if rvc_up() => {
-                    if warmed.as_deref() != Some(v.as_str()) {
+                    let key = (v.clone(), PRERENDER_GEN.load(std::sync::atomic::Ordering::Relaxed));
+                    if warmed.as_ref() != Some(&key) {
                         send_prerender(&v);
-                        warmed = Some(v);
+                        warmed = Some(key);
                     }
                 }
                 Some(_) => warmed = None,
@@ -432,9 +453,17 @@ pub fn speak(text: &str) {
 /// Like `speak`, and calls `on_start` the moment the first audio starts playing
 /// (or right away if nothing will play), so text can appear in sync with the voice.
 pub fn speak_with(text: &str, on_start: Option<Box<dyn FnOnce() + Send>>) {
-    let mut on_start = on_start;
-    let mut fire = move || {
-        if let Some(f) = on_start.take() {
+    // Fires when audio starts, or after 4 s at the latest, so text never waits on a slow render.
+    let slot = std::sync::Arc::new(Mutex::new(on_start));
+    let timer = slot.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(4));
+        if let Some(f) = timer.lock().ok().and_then(|mut s| s.take()) {
+            f();
+        }
+    });
+    let fire = move || {
+        if let Some(f) = slot.lock().ok().and_then(|mut s| s.take()) {
             f();
         }
     };
@@ -445,7 +474,8 @@ pub fn speak_with(text: &str, on_start: Option<Box<dyn FnOnce() + Send>>) {
     let text: String = text
         .chars()
         .filter(|c| !c.is_control())
-        .filter(|c| c.is_alphanumeric() || " .,!?'-:;%".contains(*c))
+        // Devanagari block kept whole: virama/nukta aren't "alphanumeric" and dropping them garbles Hindi.
+        .filter(|c| c.is_alphanumeric() || " .,!?'-:;%।".contains(*c) || ('\u{0900}'..='\u{097F}').contains(c))
         .collect();
     if text.trim().is_empty() {
         fire();
@@ -496,7 +526,7 @@ fn sentences(text: &str) -> Vec<String> {
     let mut cur = String::new();
     for ch in text.chars() {
         cur.push(ch);
-        if matches!(ch, '.' | '!' | '?') && cur.trim().len() > 1 {
+        if matches!(ch, '.' | '!' | '?' | '।') && cur.trim().len() > 1 {
             let piece = cur.trim().to_string();
             cur.clear();
             let merge_ok = out.len() > 1; // keep the first sentence alone so the voice starts sooner
