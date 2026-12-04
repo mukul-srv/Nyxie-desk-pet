@@ -6,3 +6,5 @@ firmware/.vscode/
 vault/.obsidian/workspace*.json
 vault/Voice/.obsidian/workspace*.json
 vault/**/.trash/
+.scratch/
+voice-rvc/models/
