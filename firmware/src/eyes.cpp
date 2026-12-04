@@ -48,7 +48,8 @@ IdleAnim animFromName(const String &n) {
       {"yawn", IdleAnim::Yawn},             {"peek", IdleAnim::Peek},       {"nod", IdleAnim::Nod},
       {"shake", IdleAnim::Shake},           {"wink", IdleAnim::Wink},       {"laugh", IdleAnim::Laugh},
       {"dizzy", IdleAnim::Dizzy},           {"shy", IdleAnim::Shy},         {"pop", IdleAnim::Pop},
-      {"eyeroll", IdleAnim::EyeRoll},
+      {"eyeroll", IdleAnim::EyeRoll},       {"rainbow", IdleAnim::Rainbow}, {"glitch", IdleAnim::Glitch},
+      {"cry", IdleAnim::Cry},               {"starry", IdleAnim::Starry},
   };
   for (const auto &m : kMap)
     if (n == m.name) return m.a;
@@ -72,6 +73,10 @@ uint32_t animDuration(IdleAnim a) {
     case IdleAnim::Shy: return 1800;
     case IdleAnim::Pop: return 900;
     case IdleAnim::EyeRoll: return 1400;
+    case IdleAnim::Rainbow: return 2600;
+    case IdleAnim::Glitch: return 1000;
+    case IdleAnim::Cry: return 2800;
+    case IdleAnim::Starry: return 2000;
     default: return 0;
   }
 }
@@ -168,6 +173,7 @@ Eyes::Target Eyes::targetFor(Mood m) const {
     default:
       break;
   }
+  if (t.color == COL_MONO) t.color = baseColor_;  // moods without their own colour use the theme
   return t;
 }
 
@@ -232,8 +238,22 @@ float Eyes::blinkFactor(uint32_t now) {
   return 1.0f;
 }
 
+// Hue (0..360) -> RGB565 at full saturation/value.
+static uint16_t hue565(float h) {
+  h = fmodf(h, 360.0f);
+  const float x = 1.0f - fabsf(fmodf(h / 60.0f, 2.0f) - 1.0f);
+  float r = 0, g = 0, b = 0;
+  if (h < 60) r = 1, g = x;
+  else if (h < 120) r = x, g = 1;
+  else if (h < 180) g = 1, b = x;
+  else if (h < 240) g = x, b = 1;
+  else if (h < 300) r = x, b = 1;
+  else r = 1, b = x;
+  return join565(r * 255, g * 255, b * 255);
+}
+
 void Eyes::updateAnim(uint32_t now) {
-  mods_ = Mods{0, 0, 0, 0, 0, 1, 0, 1, 0};
+  mods_ = Mods{0, 0, 0, 0, 0, 1, 0, 1, 0, 0, false, 0, 0, 0};
   if (anim_ == IdleAnim::None) return;
   const uint32_t dur = animDuration(anim_);
   const uint32_t t = now - animStart_;
@@ -307,6 +327,32 @@ void Eyes::updateAnim(uint32_t now) {
     case IdleAnim::Pop:  // surprise: eyes jump big, brows fly up
       mods_.scale = 1.0f + 0.22f * e;
       mods_.browL = mods_.browR = 12 * e;
+      break;
+    case IdleAnim::Rainbow:  // colour sweep through the spectrum, a little happy bounce
+      mods_.hasCol = true;
+      mods_.col = hue565(t * 360.0f / 1300.0f);
+      mods_.happy = 0.4f * e;
+      mods_.dyL = mods_.dyR = -4.0f * fabsf(sinf(t / 160.0f)) * e;
+      break;
+    case IdleAnim::Glitch: {  // digital hiccup: jitter, cyan/magenta flicker, squash
+      const uint32_t step = t / 60;
+      mods_.dx = (step % 3 == 0) ? (static_cast<int>(step * 7919 % 17) - 8) * e : 0;
+      mods_.hasCol = true;
+      mods_.col = (step % 2) ? 0x07FF : 0xF81F;
+      mods_.hScale = (step % 4 == 1) ? 1.0f - 0.45f * e : 1.0f;
+      break;
+    }
+    case IdleAnim::Cry:  // droopy eyes, sad brows, blue tears falling
+      mods_.lid = 0.35f * e;
+      mods_.browL = mods_.browR = -5 * e;
+      mods_.tears = e;
+      lookAt(0, 0.45f, 300);
+      break;
+    case IdleAnim::Starry:  // star-struck: spinning gold stars for eyes
+      mods_.stars = e;
+      mods_.hasCol = true;
+      mods_.col = COL_EYE_GOLD;
+      mods_.scale = 1.0f + 0.06f * sinf(t / 120.0f) * e;
       break;
     case IdleAnim::EyeRoll: {
       const float a = PI * (1.1f - 1.2f * min(1.0f, t / 1100.0f));
@@ -467,6 +513,33 @@ void Eyes::drawSparkles(TFT_eSprite &s, int cx, int cy, float scale) {
   }
 }
 
+void Eyes::drawStar(TFT_eSprite &s, int cx, int cy, float r, float rot, uint16_t col) {
+  if (r < 3) return;
+  float px[10], py[10];
+  for (int i = 0; i < 10; i++) {
+    const float a = rot + i * PI / 5 - PI / 2;
+    const float rr = (i % 2) ? r * 0.45f : r;
+    px[i] = cx + cosf(a) * rr;
+    py[i] = cy + sinf(a) * rr;
+  }
+  for (int i = 0; i < 10; i++) {
+    const int j = (i + 1) % 10;
+    s.fillTriangle(cx, cy, lroundf(px[i]), lroundf(py[i]), lroundf(px[j]), lroundf(py[j]), col);
+  }
+}
+
+void Eyes::drawTears(TFT_eSprite &s, int cx, int eyeY, float scale) {
+  static constexpr uint16_t kTear = 0x5D7F;  // light blue
+  for (int k = 0; k < 2; k++) {
+    const float ph = fmodf(now_ / 650.0f + k * 0.5f, 1.0f);
+    const int x = cx + static_cast<int>((k ? 14 : -10) * scale);
+    const int y = eyeY + static_cast<int>((26 + ph * 46) * scale);
+    const int r = max(2, static_cast<int>(4 * scale * mods_.tears));
+    s.fillCircle(x, y, r, kTear);
+    s.fillTriangle(x - r, y, x + r, y, x, y - 2 * r - 1, kTear);
+  }
+}
+
 void Eyes::drawZzz(TFT_eSprite &s, int x, int y) {
   s.setTextColor(COL_EYE_SLEEPY);
   s.setTextDatum(MC_DATUM);
@@ -542,15 +615,29 @@ void Eyes::draw(TFT_eSprite &s, int cx, int cy, float scale) {
   cx += static_cast<int>(7.0f * sinf(2.0f * PI * now / (2.0f * kBeatMs)) * singAmt_ * scale);  // sway
   const float lpx = lookX_ * 34.0f * scale;
   const float lpy = lookY_ * 14.0f * scale;
-  const float lScale = scale * (1.0f - 0.07f * lookX_);
-  const float rScale = scale * (1.0f + 0.07f * lookX_);
-  const uint16_t col = join565(colR_, colG_, colB_);
+  const float lScale = scale * eyeScale_ * (1.0f - 0.07f * lookX_);
+  const float rScale = scale * eyeScale_ * (1.0f + 0.07f * lookX_);
+  const uint16_t col = mods_.hasCol ? mods_.col : (tintOn_ ? tint_ : join565(colR_, colG_, colB_));
+  const uint16_t browCol = (browTintOn_ && !mods_.hasCol) ? browTint_ : col;
+  cx += static_cast<int>(mods_.dx * scale);
 
-  const int lCx = static_cast<int>(cx - (curGap_ / 2 + curL_.w / 2) * scale + lpx);
-  const int rCx = static_cast<int>(cx + (curGap_ / 2 + curR_.w / 2) * scale + lpx);
+  const int lCx = static_cast<int>(cx - (curGap_ / 2 + curL_.w * eyeScale_ / 2) * scale + lpx);
+  const int rCx = static_cast<int>(cx + (curGap_ / 2 + curR_.w * eyeScale_ / 2) * scale + lpx);
   const int eyeY = static_cast<int>(cy + lpy);
+  geo_.lx = lCx;
+  geo_.rx = rCx;
+  geo_.y = eyeY;
+  geo_.lw = curL_.w * lScale;
+  geo_.lh = curL_.h * lScale * mods_.hScale;
+  geo_.rw = curR_.w * rScale;
+  geo_.rh = curR_.h * rScale * mods_.hScale;
 
-  if (curHearts_ > 0.5f) {
+  if (mods_.stars > 0.4f) {
+    const float r = 34.0f * scale * mods_.stars * b;
+    const float rot = now / 300.0f;
+    drawStar(s, lCx, eyeY, r, rot, col);
+    drawStar(s, rCx, eyeY, r, -rot, col);
+  } else if (curHearts_ > 0.5f) {
     const float pulse = 1.0f + 0.07f * sinf(now / 170.0f);
     const float sz = 80.0f * scale * pulse * ((curHearts_ - 0.5f) * 2.0f) * b;
     drawHeart(s, lCx, eyeY, sz, col);
@@ -576,16 +663,20 @@ void Eyes::draw(TFT_eSprite &s, int cx, int cy, float scale) {
       // Brows sit above the *unblinked* eye top so they stay put during blinks.
       const int lTop = static_cast<int>(eyeY - curL_.h * lScale * mods_.hScale / 2 + l.yOff * lScale);
       const int rTop = static_cast<int>(eyeY - curR_.h * rScale * mods_.hScale / 2 + r.yOff * rScale);
-      drawBrow(s, lCx, lTop, l, lScale, true, mods_.browL, col);
-      drawBrow(s, rCx, rTop, r, rScale, false, mods_.browR, col);
+      drawBrow(s, lCx, lTop, l, lScale, true, mods_.browL, browCol);
+      drawBrow(s, rCx, rTop, r, rScale, false, mods_.browR, browCol);
     }
   }
 
-  if (singAmt_ < 0.5f) drawIdleMouth(s, cx, eyeY + static_cast<int>(52 * scale), scale, col);
+  if (mouthOn_ && singAmt_ < 0.5f) drawIdleMouth(s, cx, eyeY + static_cast<int>(52 * scale), scale, col);
   if (singAmt_ > 0.05f && curHearts_ <= 0.5f) {
     drawMouth(s, cx, eyeY + static_cast<int>(50 * scale), scale, col);
     drawNotes(s, baseCx, cy, scale, col);
   }
-  if (curSparkles_ > 0.1f) drawSparkles(s, cx, cy, scale);
+  if (curSparkles_ > 0.1f || mods_.stars > 0.4f) drawSparkles(s, cx, cy, scale);
+  if (mods_.tears > 0.1f) {
+    drawTears(s, lCx, eyeY, scale);
+    drawTears(s, rCx, eyeY, scale);
+  }
   if (curZzz_ > 0.3f) drawZzz(s, rCx + static_cast<int>(40 * scale), eyeY - static_cast<int>(40 * scale));
 }

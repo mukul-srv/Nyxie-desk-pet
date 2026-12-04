@@ -12,6 +12,8 @@
 //   POST /api/claude      {"state":"working|waiting|done|none","project":"bell"}
 //   POST /api/pomodoro    {"action":"start|stop|skip"}
 //   POST /api/art         {"data":"<base64 56x56 big-endian RGB565>"}
+//   POST /api/frame       multipart JPEG (<= 14 KB safe, <= 320x240): full-screen media mode
+//   POST /api/media       {"action":"stop"} leave media mode
 
 #include <Arduino.h>
 #include <ArduinoJson.h>
@@ -23,8 +25,10 @@
 #include <WiFi.h>
 #include <WiFiManager.h>
 #include <mbedtls/base64.h>
+#include <TJpg_Decoder.h>
 
 #include "brain.h"
+#include "character.h"
 #include "config.h"
 #include "eyes.h"
 #include "music.h"
@@ -44,6 +48,20 @@ static WiFiManager wm;
 static Preferences prefs;
 
 static bool g_netUp = false;
+
+// Character face (persona with a trained voice) + talking flag, from /api/state.
+static Character g_char = Character::None;
+static uint8_t g_faceStyle = 0;  // 0 character, 1 themed eyes, 2 vanilla eyes
+static CharFace g_charFace;
+
+// Media mode: JPEG frames streamed from the companion, drawn straight to the panel.
+static bool g_media = false;
+static uint8_t *g_jpg = nullptr;
+static size_t g_jpgLen = 0, g_jpgCap = 0;
+// Frame buffer: taken when media starts (largest size that fits), freed on exit.
+// Reserving it at boot starved WiFi and crash-looped the board (2026-12-04).
+static constexpr size_t kJpgMax = 11000;  // companion keeps frames <= 10.5 KB
+static uint32_t g_lastFrameAt = 0;
 static bool g_otaActive = false;
 static bool g_topOk = false;
 static uint32_t g_lastFrame = 0;
@@ -65,7 +83,7 @@ constexpr uint16_t kClaudeOrange = 0xD3AA;
 static void applyLook() {
   tft.setRotation(g_settings.rotation);
   tft.fillScreen(TFT_BLACK);
-  eyes.setBaseColor(COL_MONO);
+  eyes.setBaseColor(g_settings.eyeColor ? g_settings.eyeColor : COL_MONO);  // theme colour (was forced white)
   panel.markDirty();
 }
 
@@ -141,7 +159,28 @@ static void renderTop(uint32_t now) {
   } else if (view == View::Focus) {
     drawFocusView(top, brain, now);
   } else {
-    eyes.draw(top, EYES_W / 2, static_cast<int>(84 - 6 * e), 1.0f + 0.08f * e);
+    const bool themed = g_faceStyle == 1 && g_char != Character::None;
+    if (g_faceStyle == 0 && g_char != Character::None) {
+      g_charFace.draw(top, g_char, EYES_W / 2, static_cast<int>(82 - 4 * e), 0.88f, brain.currentMood(), now);
+    } else {
+      const int ey = static_cast<int>(84 - 6 * e);
+      const float es = 1.0f + 0.08f * e;
+      uint16_t tint = 0, brow = 0;
+      const bool hasTint = themed && themedTint(g_char, tint);
+      const bool hasBrow = themed && themedBrow(g_char, brow);
+      eyes.setTint(hasTint, tint, hasBrow, brow);
+      eyes.setMouth(!themed);
+      eyes.setEyeScale(themed ? themedEyeScale(g_char) : 1.0f);
+      // Themed faces need head room on the 150 px canvas: a bit smaller overall.
+      const float k = themed ? 0.78f : es;
+      CharAnim a{};
+      if (themed) {
+        a = g_charFace.anim(brain.currentMood(), now);
+        drawThemedBack(top, g_char, eyes.geo(), k, a);  // last frame's eye position (33 ms old)
+      }
+      eyes.draw(top, EYES_W / 2, themed ? 80 : ey, k);
+      if (themed) drawThemedFront(top, g_char, eyes.geo(), k, a);
+    }
     drawClaudeBadge(now);
   }
 
@@ -225,8 +264,71 @@ static void handleState() {
     msg.sayMood = moodOr(say["mood"], Mood::Excited);
     msg.sayMs = say["ms"] | 6000;
   }
+  if (doc["persona"].is<const char *>()) g_char = characterFromPersona(String(doc["persona"].as<const char *>()));
+  if (!doc["talk"].isNull()) g_charFace.setTalking(doc["talk"] | false);
+  if (doc["face"].is<const char *>()) {
+    const String f = doc["face"].as<const char *>();
+    g_faceStyle = f == "themed" ? 1 : (f == "classic" ? 2 : 0);
+  }
   brain.apply(msg);
   server.send(200, "application/json", "{\"ok\":true,\"events\":" + brain.takeEventsJson() + "}");
+}
+
+// ---------------------------------------------------------------- media mode
+
+static bool jpgToTft(int16_t x, int16_t y, uint16_t w, uint16_t h, uint16_t *bmp) {
+  if (y >= SCREEN_H) return false;
+  tft.pushImage(x, y, w, h, bmp);
+  return true;
+}
+
+static void mediaStop() {
+  free(g_jpg);  // always: a failed first frame must not leak the buffer
+  g_jpg = nullptr;
+  g_jpgCap = 0;
+  if (!g_media) return;
+  g_media = false;
+  tft.fillScreen(TFT_BLACK);
+  g_topY = -1000;
+  panel.markDirty();
+}
+
+static void handleFrameUpload() {
+  HTTPUpload &up = server.upload();
+  if (up.status == UPLOAD_FILE_START) {
+    g_jpgLen = 0;
+    if (!g_jpg && heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) >= kJpgMax + 2048) {  // keep room for WiFi
+      g_jpg = static_cast<uint8_t *>(malloc(kJpgMax));
+      g_jpgCap = g_jpg ? kJpgMax : 0;
+    }
+  } else if (up.status == UPLOAD_FILE_WRITE) {
+    if (g_jpg && g_jpgLen + up.currentSize <= g_jpgCap) memcpy(g_jpg + g_jpgLen, up.buf, up.currentSize);
+    g_jpgLen += up.currentSize;
+  }
+}
+
+static void handleFrame() {
+  if (!g_jpg) return sendErr("no memory");
+  if (g_jpgLen == 0 || g_jpgLen > g_jpgCap) {
+    if (!g_media) mediaStop();  // frees the buffer
+    return sendErr("bad frame");
+  }
+  g_lastFrameAt = millis();
+  if (!g_media) {
+    g_media = true;
+    tft.fillScreen(TFT_BLACK);
+  }
+  uint16_t w = 0, h = 0;
+  TJpgDec.getJpgSize(&w, &h, g_jpg, g_jpgLen);
+  TJpgDec.drawJpg((SCREEN_W - (int)w) / 2, (SCREEN_H - (int)h) / 2, g_jpg, g_jpgLen);
+  server.send(200, "application/json", String("{\"ok\":true,\"heap\":") + ESP.getFreeHeap() + "}");
+}
+
+static void handleMedia() {
+  JsonDocument doc;
+  if (!parseBody(doc)) return;
+  mediaStop();
+  server.send(200, "application/json", "{\"ok\":true}");
 }
 
 static void handleView() {
@@ -234,6 +336,7 @@ static void handleView() {
   if (!parseBody(doc)) return;
   const String v = doc["view"] | "next";
   const uint32_t now = millis();
+  mediaStop();  // picking a screen leaves media mode
   if (v == "next") brain.cycleView(now);
   else if (!brain.setView(v, now)) return sendErr("bad view");
   server.send(200, "application/json", String("{\"ok\":true,\"view\":\"") + viewName(brain.topView(now)) + "\"}");
@@ -324,7 +427,7 @@ static void handleSettingsPost() {
   if (g_settings.apply(doc.as<JsonVariantConst>())) {
     g_settings.save(prefs);
     if (g_settings.rotation != oldRot) applyLook();
-    eyes.setBaseColor(COL_MONO);
+    eyes.setBaseColor(g_settings.eyeColor ? g_settings.eyeColor : COL_MONO);
     panel.markDirty();
   }
   server.send(200, "application/json", g_settings.toJson());
@@ -390,6 +493,8 @@ static void onNetworkUp() {
   server.on("/api/claude", HTTP_POST, handleClaude);
   server.on("/api/pomodoro", HTTP_POST, handlePomodoro);
   server.on("/api/art", HTTP_POST, handleArt);
+  server.on("/api/frame", HTTP_POST, handleFrame, handleFrameUpload);
+  server.on("/api/media", HTTP_POST, handleMedia);
   server.on("/api/config", HTTP_POST, handleConfig);
   server.onNotFound([]() { server.send(404, "application/json", "{\"ok\":false}"); });
   server.begin();
@@ -418,6 +523,9 @@ void setup() {
     g_topOk = top.createSprite(EYES_W, EYES_H) != nullptr;
   }
   if (!panel.begin()) Serial.println("[panel] sprite alloc FAILED");
+  TJpgDec.setJpgScale(1);
+  TJpgDec.setSwapBytes(true);
+  TJpgDec.setCallback(jpgToTft);
   if (!music.begin()) Serial.println("[music] art sprite alloc FAILED");
   Serial.printf("[mem] top=%d free heap: %u\n", g_topOk, ESP.getFreeHeap());
 
@@ -471,6 +579,10 @@ void loop() {
   const uint32_t now = millis();
   brain.update(now);
   eyes.update(now);
+  if (g_media) {  // companion owns the screen; 6 s without a frame = it's gone, take the screen back
+    if (now - g_lastFrameAt > 6000) mediaStop();
+    else return;
+  }
   if (now - g_lastFrame >= EYE_FRAME_MS) {
     g_lastFrame = now;
     renderTop(now);

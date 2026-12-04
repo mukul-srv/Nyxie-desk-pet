@@ -330,7 +330,8 @@ Mood Brain::resolveMood(uint32_t now) {
     if (now > nextAnim_ && !eyes_.animating()) {
       static const IdleAnim anims[] = {IdleAnim::LookAround, IdleAnim::Curious, IdleAnim::Wiggle, IdleAnim::Yawn,
                                        IdleAnim::Peek,       IdleAnim::Wink,    IdleAnim::Shy,    IdleAnim::EyeRoll,
-                                       IdleAnim::Dizzy,      IdleAnim::Laugh};
+                                       IdleAnim::Dizzy,      IdleAnim::Laugh,   IdleAnim::Rainbow, IdleAnim::Starry,
+                                       IdleAnim::Glitch};
       eyes_.play(anims[esp_random() % (sizeof(anims) / sizeof(anims[0]))]);
       nextAnim_ = now + urand(9000, 22000);
     }
@@ -414,6 +415,8 @@ String Brain::statusJson(uint32_t now) const {
   s += tr;
   s += "\"},\"heap\":";
   s += ESP.getFreeHeap();
+  s += ",\"maxblk\":";
+  s += (uint32_t)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);
   s += ",\"uptime_s\":";
   s += now / 1000;
   s += "}";

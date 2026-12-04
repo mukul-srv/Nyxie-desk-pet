@@ -4,9 +4,14 @@
 
 #include "mood.h"
 
+// Where the eyes were drawn (pixels, un-blinked height) - themed faces build around this.
+struct EyeGeo {
+  float lx = 160, rx = 160, y = 84, lw = 78, lh = 92, rw = 78, rh = 92;
+};
+
 // Short expressive animations played while idle.
 enum class IdleAnim : uint8_t { None, LookAround, Curious, Wiggle, Yawn, Peek,
-                                Nod, Shake, Wink, Laugh, Dizzy, Shy, Pop, EyeRoll };
+                                Nod, Shake, Wink, Laugh, Dizzy, Shy, Pop, EyeRoll, Rainbow, Glitch, Cry, Starry };
 
 // "nod" -> IdleAnim::Nod etc. Returns None for unknown names.
 IdleAnim animFromName(const String &n);
@@ -20,6 +25,15 @@ class Eyes {
   void setMood(Mood m);
   Mood mood() const { return mood_; }
   void setBaseColor(uint16_t c);
+  // Themed faces: fixed eye / brow colour (animations' colours still win).
+  void setTint(bool eyeOn, uint16_t eye, bool browOn, uint16_t brow) {
+    tintOn_ = eyeOn, tint_ = eye, browTintOn_ = browOn, browTint_ = brow;
+  }
+  // Themed faces shrink the eyes (not the gap) so the face around them shows.
+  void setEyeScale(float s) { eyeScale_ = s; }
+  const EyeGeo &geo() const { return geo_; }
+  // Mouth off: a themed face draws its own (grin / faceplate / moustache).
+  void setMouth(bool on) { mouthOn_ = on; }
   void setBrows(bool on) { browsEnabled_ = on; }
 
   void blink();
@@ -53,6 +67,11 @@ class Eyes {
   };
   struct Mods {  // idle animation modifiers
     float dyL, dyR, browL, browR, lid, hScale, happy, scale, winkR;
+    float dx;        // whole-face x jitter (glitch)
+    bool hasCol;     // colour override (rainbow / glitch / starry)
+    uint16_t col;
+    float tears;     // 0..1 crying
+    float stars;     // 0..1 star-shaped eyes
   };
 
   Target targetFor(Mood m) const;
@@ -62,6 +81,8 @@ class Eyes {
   void drawHeart(TFT_eSprite &s, int cx, int cy, float size, uint16_t col);
   void drawSparkles(TFT_eSprite &s, int cx, int cy, float scale);
   void drawZzz(TFT_eSprite &s, int x, int y);
+  void drawStar(TFT_eSprite &s, int cx, int cy, float r, float rot, uint16_t col);
+  void drawTears(TFT_eSprite &s, int cx, int eyeY, float scale);
   void drawMouth(TFT_eSprite &s, int cx, int y, float scale, uint16_t col);
   void drawIdleMouth(TFT_eSprite &s, int cx, int y, float scale, uint16_t col);
   void drawNotes(TFT_eSprite &s, int cx, int cy, float scale, uint16_t col);
@@ -69,6 +90,10 @@ class Eyes {
   float blinkFactor(uint32_t now);
   void updateAnim(uint32_t now);
 
+  bool tintOn_ = false, browTintOn_ = false, mouthOn_ = true;
+  float eyeScale_ = 1.0f;
+  EyeGeo geo_;
+  uint16_t tint_ = 0, browTint_ = 0;
   Mood mood_ = Mood::Idle;
   uint16_t baseColor_;
   bool browsEnabled_ = true;
