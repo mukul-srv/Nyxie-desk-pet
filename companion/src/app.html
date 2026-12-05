@@ -119,6 +119,20 @@ html.native ::-webkit-scrollbar-track{background:#000}
 </style>
 <script>if(new URLSearchParams(location.search).has("native"))document.documentElement.classList.add("native")</script>
 </head><body>
+<div id="cropdlg" style="display:none;position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.72);align-items:center;justify-content:center" onclick="if(event.target===this)cropClose()">
+  <div style="background:var(--card,#16161c);border:1px solid var(--line,#2a2a33);border-radius:14px;padding:18px;max-width:640px;width:92vw">
+    <div class="row" style="justify-content:space-between;margin-bottom:10px"><b>Crop for the robot</b><span class="hint" style="margin:0">drag a box over the part to keep</span></div>
+    <div id="cropwrap" style="position:relative;display:inline-block;user-select:none;cursor:crosshair;line-height:0;max-width:100%">
+      <img id="cropimg" draggable="false" style="max-width:100%;max-height:60vh;display:block">
+      <div id="cropbox" style="position:absolute;border:2px solid var(--acc,#ff7e14);box-shadow:0 0 0 9999px rgba(0,0,0,.55);display:none;pointer-events:none"></div>
+    </div>
+    <div class="row" style="margin-top:12px;gap:8px;flex-wrap:wrap">
+      <label class="hint" style="margin:0;display:flex;gap:6px;align-items:center"><input type="checkbox" id="crop43" checked> robot screen shape (4:3, fills the screen)</label>
+      <span style="flex:1"></span>
+      <button class="ghost" onclick="cropApply(null)">Reset</button><button class="ghost" onclick="cropClose()">Cancel</button><button class="pri" onclick="cropApply(CROP.box)">Apply</button>
+    </div>
+  </div>
+</div>
 <div class="pal" id="pal" onclick="if(event.target===this)palClose()"><div class="box">
   <input id="palin" placeholder="Ask Bell or tell it to do something...">
   <div class="out" id="palout">Try: "add revise chapter 3 for 1h tomorrow" &middot; "pause music" &middot; "10 minute timer"</div>
@@ -422,10 +436,21 @@ async function petAnim(n){try{const r=await fetch("/pet/api/anim",{method:"POST"
 setTimeout(()=>{const E=$("#eyecols");if(E)E.innerHTML=EYECOLS.map(([t,c])=>`<button class="sm ghost" onclick="eyeCol('${t}')"><span style="display:inline-block;width:12px;height:12px;border-radius:50%;background:${c};margin-right:6px;vertical-align:-1px"></span>${t}</button>`).join("");const A=$("#anims");if(A)A.innerHTML=ANIMS.map(n=>`<button class="sm ghost" onclick="petAnim('${n}')">${n}</button>`).join("");faceUi()},400);
 setInterval(faceUi,2000);
 let MEDIA={items:[],playing:null};
-function mediaRender(){const L=$("#mlist");if(!L)return;L.innerHTML=MEDIA.items.length?MEDIA.items.map(m=>{const on=MEDIA.playing===m.id;const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));return `<div class="item"><div class="grow"><b>${esc(m.name)}</b><div class="hint" style="margin:0">${m.kind} · ${m.frames} frame${m.frames===1?"":"s"}${on?" · <b>on the robot</b>":""}</div></div><button class="sm ${on?"ghost":"pri"}" onclick="${on?"mediaStop()":`mediaPlay('${m.id}')`}">${on?"Stop":"Show"}</button><button class="sm ghost" title="Turn 90° clockwise" onclick="mediaRot('${m.id}')">Rotate ${m.rot?`(${m.rot}°)`:""}</button><button class="sm ghost" onclick="mediaDel('${m.id}')">Delete</button></div>`}).join(""):'<div class="hint">Nothing uploaded yet.</div>'}
+function mediaRender(){const L=$("#mlist");if(!L)return;L.innerHTML=MEDIA.items.length?MEDIA.items.map(m=>{const on=MEDIA.playing===m.id;const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));return `<div class="item"><div class="grow"><b>${esc(m.name)}</b><div class="hint" style="margin:0">${m.kind} · ${m.frames} frame${m.frames===1?"":"s"}${on?" · <b>on the robot</b>":""}</div></div><button class="sm ${on?"ghost":"pri"}" onclick="${on?"mediaStop()":`mediaPlay('${m.id}')`}">${on?"Stop":"Show"}</button><button class="sm ghost" title="Turn 90° clockwise" onclick="mediaRot('${m.id}')">Rotate ${m.rot?`(${m.rot}°)`:""}</button><button class="sm ${m.neg?"pri":"ghost"}" title="Colour negative" onclick="mediaInv('${m.id}')">Invert</button><button class="sm ${m.crop?"pri":"ghost"}" onclick="cropOpen('${m.id}')">Crop</button><button class="sm ghost" onclick="mediaDel('${m.id}')">Delete</button></div>`}).join(""):'<div class="hint">Nothing uploaded yet.</div>'}
 async function mediaLoad(){try{MEDIA=await (await fetch("/api/media")).json();mediaRender()}catch(e){}}
 async function mediaUpload(f){if(!f)return;$("#mstat").textContent="Converting "+f.name+"...";try{const r=await fetch("/api/media/upload?name="+encodeURIComponent(f.name),{method:"POST",body:f});const j=await r.json();if(j.ok===false){$("#mstat").textContent="Couldn't use that: "+j.err;return}MEDIA=j;mediaRender();$("#mstat").textContent="On the robot now";toast("showing on the robot")}catch(e){$("#mstat").textContent="Upload failed"}$("#mfile").value=""}
 async function mediaPlay(id){MEDIA=await api2("/api/media/play",{id});mediaRender();toast("showing on the robot")}
+async function mediaInv(id){toast("inverting...");const j=await api2("/api/media/invert",{id});if(j.ok===false){toast(j.err||"couldn't invert");return}MEDIA=j;mediaRender();toast("done")}
+// Crop: box in fractions of the (rotated) picture; 4:3 lock = the robot's screen shape.
+let CROP={id:null,box:null,drag:null};
+function cropOpen(id){const m=MEDIA.items.find(x=>x.id===id);CROP={id,box:m&&m.crop?m.crop.slice():null,drag:null};const img=$("#cropimg");img.onload=()=>cropDraw();img.src="/api/media/preview/"+encodeURIComponent(id)+"?r="+(m?m.rot||0:0)+"&t="+Date.now();$("#cropdlg").style.display="flex"}
+function cropClose(){$("#cropdlg").style.display="none"}
+function cropDraw(){const b=$("#cropbox"),img=$("#cropimg");if(!CROP.box){b.style.display="none";return}const [x,y,w,h]=CROP.box;b.style.display="block";b.style.left=x*img.clientWidth+"px";b.style.top=y*img.clientHeight+"px";b.style.width=w*img.clientWidth+"px";b.style.height=h*img.clientHeight+"px"}
+function cropPt(e){const r=$("#cropimg").getBoundingClientRect();return [Math.min(1,Math.max(0,(e.clientX-r.left)/r.width)),Math.min(1,Math.max(0,(e.clientY-r.top)/r.height))]}
+$("#cropwrap").addEventListener("mousedown",e=>{CROP.drag=cropPt(e);e.preventDefault()});
+window.addEventListener("mousemove",e=>{if(!CROP.drag)return;const [ax,ay]=CROP.drag;let [bx,by]=cropPt(e);const img=$("#cropimg");if($("#crop43").checked){const ar=img.clientWidth/img.clientHeight;let w=Math.abs(bx-ax),h=Math.abs(by-ay);if(w*ar/ (4/3)>h){h=w*ar*3/4}else{w=h*(4/3)/ar}bx=ax+Math.sign(bx-ax||1)*w;by=ay+Math.sign(by-ay||1)*h;bx=Math.min(1,Math.max(0,bx));by=Math.min(1,Math.max(0,by))}CROP.box=[Math.min(ax,bx),Math.min(ay,by),Math.abs(bx-ax),Math.abs(by-ay)];cropDraw()});
+window.addEventListener("mouseup",()=>{if(CROP.drag&&CROP.box&&(CROP.box[2]<0.02||CROP.box[3]<0.02))CROP.box=null;CROP.drag=null;cropDraw()});
+async function cropApply(box){if(!CROP.id)return;toast("cropping...");const j=await api2("/api/media/crop",{id:CROP.id,crop:box});if(j.ok===false){toast(j.err||"couldn't crop");return}MEDIA=j;mediaRender();cropClose();toast(box?"cropped":"crop reset")}
 async function mediaRot(id){toast("rotating...");const j=await api2("/api/media/rotate",{id});if(j.ok===false){toast(j.err||"couldn't rotate");return}MEDIA=j;mediaRender();toast("rotated")}
 async function mediaStop(){MEDIA=await api2("/api/media/stop");mediaRender();toast("back to the face")}
 async function mediaDel(id){const r=await fetch("/api/media/"+encodeURIComponent(id),{method:"DELETE"});MEDIA=await r.json();mediaRender()}

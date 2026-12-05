@@ -8,7 +8,10 @@
 //!   GET    /api/media                  list + what's playing
 //!   POST   /api/media/upload?name=x    raw file bytes -> import + play
 //!   POST   /api/media/play {"id"}      POST /api/media/stop     DELETE /api/media/<id>
-//!   POST   /api/media/rotate {"id"}    turn 90Â° clockwise (re-renders, replays if showing)
+//!   POST   /api/media/rotate {"id"}    turn 90° clockwise (re-renders, replays if showing)
+//!   POST   /api/media/invert {"id"}    toggle colour negative
+//!   POST   /api/media/crop {"id","crop":[x,y,w,h] | null}   fractions of the rotated picture
+//!   GET    /api/media/preview/<id>      rotated original (for the crop box)
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -69,18 +72,54 @@ fn ffmpeg(args: &[&str]) -> Result<(), String> {
     }
 }
 
-fn convert(folder: &Path, src: &Path, still: bool, q: u32, rot: u32) -> Result<usize, String> {
+/// The user's edits, kept in meta.json and applied to the original on every render.
+struct Edit {
+    rot: u32,                   // clockwise degrees: 0 / 90 / 180 / 270
+    crop: Option<[f64; 4]>,     // x, y, w, h as fractions of the rotated picture
+    neg: bool,                  // colour negative
+}
+
+impl Edit {
+    fn from_meta(m: &Value) -> Self {
+        let crop = m["crop"].as_array().and_then(|a| {
+            let v: Vec<f64> = a.iter().filter_map(|x| x.as_f64()).collect();
+            (v.len() == 4).then(|| [v[0], v[1], v[2], v[3]])
+        });
+        Edit { rot: m["rot"].as_u64().unwrap_or(0) as u32 % 360, crop, neg: m["neg"].as_bool().unwrap_or(false) }
+    }
+
+    /// ffmpeg filters (ending in ',') applied before fitting to the robot screen.
+    fn filters(&self) -> String {
+        let mut f = String::from(match self.rot {
+            90 => "transpose=1,",
+            180 => "transpose=1,transpose=1,",
+            270 => "transpose=2,",
+            _ => "",
+        });
+        if let Some([x, y, w, h]) = self.crop {
+            f += &format!("crop=trunc(iw*{w:.4}/2)*2:trunc(ih*{h:.4}/2)*2:iw*{x:.4}:ih*{y:.4},");
+        }
+        if self.neg {
+            f += "negate,";
+        }
+        f
+    }
+}
+
+/// Clamps a crop box to the picture; None when it is (almost) the whole picture or too small.
+fn clean_crop(c: [f64; 4]) -> Option<[f64; 4]> {
+    let x = c[0].clamp(0.0, 0.98);
+    let y = c[1].clamp(0.0, 0.98);
+    let w = c[2].clamp(0.02, 1.0 - x);
+    let h = c[3].clamp(0.02, 1.0 - y);
+    (w * h < 0.995).then_some([x, y, w, h])
+}
+
+fn convert(folder: &Path, src: &Path, still: bool, q: u32, edit: &Edit) -> Result<usize, String> {
     for f in frames(&folder.file_name().unwrap().to_string_lossy()) {
         let _ = std::fs::remove_file(f);
     }
-    // Rotation (clockwise, user's Rotate button) before fitting to the 320x240 screen.
-    let turn = match rot % 360 {
-        90 => "transpose=1,",
-        180 => "transpose=1,transpose=1,",
-        270 => "transpose=2,",
-        _ => "",
-    };
-    let fit = format!("{turn}scale=320:240:force_original_aspect_ratio=decrease,pad=320:240:(ow-iw)/2:(oh-ih)/2:black");
+    let fit = format!("{}scale=320:240:force_original_aspect_ratio=decrease,pad=320:240:(ow-iw)/2:(oh-ih)/2:black", edit.filters());
     let fit = fit.as_str();
     let out = folder.join("f%04d.jpg");
     let (src, out, qs) = (src.to_string_lossy().to_string(), out.to_string_lossy().to_string(), q.to_string());
@@ -94,14 +133,14 @@ fn convert(folder: &Path, src: &Path, still: bool, q: u32, rot: u32) -> Result<u
     Ok(frames(&folder.file_name().unwrap().to_string_lossy()).len())
 }
 
-/// Makes the robot frames for `id` at rotation `rot`, at the best JPEG quality that fits the
+/// Makes the robot frames for `id` with its edits, at the best JPEG quality that fits the
 /// robot's buffer. Returns the frame count.
-fn render(id: &str, src: &Path, still: bool, rot: u32) -> Result<usize, String> {
+fn render(id: &str, src: &Path, still: bool, edit: &Edit) -> Result<usize, String> {
     let folder = dir().join(id);
     let mut n = 0;
     let (cap, qs): (u64, &[u32]) = if still { (MAX_STILL, &[2, 3, 5, 9, 14, 20, 31]) } else { (MAX_FRAME, &[5, 9, 14, 20, 28, 31]) };
     for &q in qs {
-        n = convert(&folder, src, still, q, rot)?;
+        n = convert(&folder, src, still, q, edit)?;
         let too_big = frames(id).iter().any(|f| std::fs::metadata(f).map(|m| m.len() > cap).unwrap_or(true));
         if !too_big {
             break;
@@ -110,35 +149,71 @@ fn render(id: &str, src: &Path, still: bool, rot: u32) -> Result<usize, String> 
     Ok(n)
 }
 
-/// Turns `id` 90Â° clockwise (re-renders its frames from the original) and replays it if it
-/// was on the robot.
-pub fn rotate(id: &str) -> Result<(), String> {
-    if id.is_empty() || id.contains(['/', '\\', '.']) {
+fn valid_id(id: &str) -> bool {
+    !id.is_empty() && !id.contains(['/', '\\', '.'])
+}
+
+fn source_of(id: &str) -> Result<PathBuf, String> {
+    std::fs::read_dir(dir().join(id))
+        .map_err(|_| "no such media".to_string())?
+        .flatten()
+        .map(|e| e.path())
+        .find(|p| p.file_stem().is_some_and(|s| s == "src"))
+        .ok_or_else(|| "original file is gone".to_string())
+}
+
+/// Changes `id`'s edits (rotate / crop / invert), re-renders its frames from the original and
+/// replays it if it was on the robot.
+pub fn edit(id: &str, change: impl FnOnce(&mut Value)) -> Result<(), String> {
+    if !valid_id(id) {
         return Err("no such media".into());
     }
     let folder = dir().join(id);
     let mut meta: Value = std::fs::read_to_string(folder.join("meta.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).ok_or("no such media")?;
-    let src = std::fs::read_dir(&folder)
-        .map_err(|e| e.to_string())?
-        .flatten()
-        .map(|e| e.path())
-        .find(|p| p.file_stem().is_some_and(|s| s == "src"))
-        .ok_or("original file is gone")?;
+    let src = source_of(id)?;
+    change(&mut meta);
     let still = meta["fps"].as_u64().unwrap_or(0) == 0;
-    let rot = (meta["rot"].as_u64().unwrap_or(0) as u32 + 90) % 360;
     let was_playing = playing().as_deref() == Some(id);
     if was_playing {
         stop_stream(); // don't stream frames while they're being rewritten
     }
-    let n = render(id, &src, still, rot)?;
-    meta["rot"] = json!(rot);
+    let n = render(id, &src, still, &Edit::from_meta(&meta))?;
     meta["frames"] = json!(n);
     std::fs::write(folder.join("meta.json"), meta.to_string()).map_err(|e| e.to_string())?;
-    crate::log(&format!("media: rotated {id} to {rot} deg"));
+    crate::log(&format!("media: edited {id} (rot {}, crop {}, neg {})", meta["rot"], meta["crop"], meta["neg"]));
     if was_playing {
         play(id)?;
     }
     Ok(())
+}
+
+/// Turns `id` 90° clockwise; a crop box turns with the picture.
+pub fn rotate(id: &str) -> Result<(), String> {
+    edit(id, |m| {
+        let rot = (m["rot"].as_u64().unwrap_or(0) + 90) % 360;
+        m["rot"] = json!(rot);
+        if let Some([x, y, w, h]) = Edit::from_meta(m).crop {
+            m["crop"] = json!([1.0 - y - h, x, h, w]);
+        }
+    })
+}
+
+/// Preview of the original with its rotation only (what the crop box is drawn on), <= 640 px.
+fn preview(id: &str) -> Result<Vec<u8>, String> {
+    if !valid_id(id) {
+        return Err("no such media".into());
+    }
+    let folder = dir().join(id);
+    let meta: Value = std::fs::read_to_string(folder.join("meta.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).ok_or("no such media")?;
+    let rot = Edit::from_meta(&meta).rot;
+    let out = folder.join(format!("preview_{rot}.jpg"));
+    if !out.exists() {
+        let e = Edit { rot, crop: None, neg: false };
+        let vf = format!("{}scale='min(640,iw)':-2", e.filters());
+        let (src, o) = (source_of(id)?.to_string_lossy().to_string(), out.to_string_lossy().to_string());
+        ffmpeg(&["-i", &src, "-vf", &vf, "-frames:v", "1", "-q:v", "3", &o])?;
+    }
+    std::fs::read(&out).map_err(|e| e.to_string())
 }
 
 /// Saves an upload and turns it into robot frames. Returns its id.
@@ -159,12 +234,12 @@ pub fn import(name: &str, bytes: &[u8]) -> Result<String, String> {
     std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
     let src = folder.join(format!("src.{}", if ext.is_empty() { "bin" } else { &ext }));
     std::fs::write(&src, bytes).map_err(|e| e.to_string())?;
-    let n = render(&id, &src, still, 0)?;
+    let n = render(&id, &src, still, &Edit { rot: 0, crop: None, neg: false })?;
     if n == 0 {
         let _ = std::fs::remove_dir_all(&folder);
         return Err("couldn't read that file".into());
     }
-    let meta = json!({ "id": id, "name": name, "kind": kind, "frames": n, "fps": if still { 0 } else { FPS }, "added": added, "rot": 0 });
+    let meta = json!({ "id": id, "name": name, "kind": kind, "frames": n, "fps": if still { 0 } else { FPS }, "added": added, "rot": 0, "crop": null, "neg": false });
     std::fs::write(folder.join("meta.json"), meta.to_string()).map_err(|e| e.to_string())?;
     crate::log(&format!("media: imported {name} -> {id} ({n} frames)"));
     Ok(id)
@@ -333,13 +408,43 @@ pub fn handle(mut req: Request) {
                 Err(e) => json!({ "ok": false, "err": e }),
             }
         }
+        (Method::Post, "/api/media/invert") => {
+            let mut s = String::new();
+            let _ = req.as_reader().take(1 << 16).read_to_string(&mut s);
+            let id = serde_json::from_str::<Value>(&s).ok().and_then(|b| b["id"].as_str().map(String::from)).unwrap_or_default();
+            match edit(&id, |m| m["neg"] = json!(!m["neg"].as_bool().unwrap_or(false))) {
+                Ok(()) => state(),
+                Err(e) => json!({ "ok": false, "err": e }),
+            }
+        }
+        (Method::Post, "/api/media/crop") => {
+            // {"id", "crop": [x, y, w, h] fractions of the rotated picture} or "crop": null to reset
+            let mut s = String::new();
+            let _ = req.as_reader().take(1 << 16).read_to_string(&mut s);
+            let b: Value = serde_json::from_str(&s).unwrap_or(Value::Null);
+            let id = b["id"].as_str().unwrap_or("").to_string();
+            let crop = Edit::from_meta(&json!({ "crop": b["crop"] })).crop.and_then(clean_crop);
+            match edit(&id, |m| m["crop"] = json!(crop)) {
+                Ok(()) => state(),
+                Err(e) => json!({ "ok": false, "err": e }),
+            }
+        }
+        (Method::Get, p) if p.starts_with("/api/media/preview/") => {
+            match preview(&p["/api/media/preview/".len()..]) {
+                Ok(jpg) => {
+                    let _ = req.respond(Response::from_data(jpg).with_header(Header::from_bytes("Content-Type", "image/jpeg").unwrap()));
+                    return;
+                }
+                Err(e) => json!({ "ok": false, "err": e }),
+            }
+        }
         (Method::Post, "/api/media/stop") => {
             stop();
             state()
         }
         (Method::Delete, p) if p.starts_with("/api/media/") => {
             let id = &p["/api/media/".len()..];
-            if !id.is_empty() && !id.contains(['/', '\\', '.']) {
+            if valid_id(id) {
                 if playing().as_deref() == Some(id) {
                     stop();
                 }
