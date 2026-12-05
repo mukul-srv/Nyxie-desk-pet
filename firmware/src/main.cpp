@@ -1,4 +1,4 @@
-// Desk Pet firmware: Tabbie-style eyes + hype panel, controlled over WiFi by the
+﻿// Desk Pet firmware: Tabbie-style eyes + hype panel, controlled over WiFi by the
 // Rust laptop companion (companion/) and the built-in web app.
 //
 // HTTP API (port 80, JSON bodies with Content-Type: application/json):
@@ -37,6 +37,19 @@
 #include "settings.h"
 #include "webapp.h"
 
+// The loop task runs the web server, the JPEG decoder and the frame stream: 8 KB (default)
+// was not enough headroom for media (panics while streaming).
+SET_LOOP_TASK_STACK_SIZE(16 * 1024);
+
+// Crash breadcrumb: survives a panic reset (RTC memory), reported by /api/diag as "crash_phase".
+// 1 http  2 frame stream  3 frame decode  4 brain  5 eyes.update  6 music view  7 character face
+// 8 eyes.draw  9 themed back  10 themed front  11 panel  12 push face  0 idle
+// 20.. HTTP handlers (20 state, 40 brain.apply, 41 state reply, 21 say, 22 view, 26 anim, 29 art,
+// 30/31 frame, 33 config, 34 settings), see PHASE() calls.
+RTC_NOINIT_ATTR static uint32_t g_phase;
+static uint32_t g_crashPhase = 0;
+#define PHASE(n) (g_phase = (n))
+
 static TFT_eSPI tft;
 static TFT_eSprite top(&tft);  // 320x150 canvas for face / vinyl view
 static Eyes eyes;
@@ -57,10 +70,11 @@ static CharFace g_charFace;
 // Media mode: JPEG frames streamed from the companion, drawn straight to the panel.
 static bool g_media = false;
 static uint8_t *g_jpg = nullptr;
+static bool g_jpgInSprite = false;  // g_jpg points into the face sprite (not malloc'd)
 static size_t g_jpgLen = 0, g_jpgCap = 0;
 // Frame buffer: taken when media starts (largest size that fits), freed on exit.
 // Reserving it at boot starved WiFi and crash-looped the board (2026-12-04).
-static constexpr size_t kJpgMax = 11000;  // companion keeps frames <= 10.5 KB
+static constexpr size_t kJpgMax = 11000;  // heap fallback only (8-bit sprite); companion keeps video frames <= 10.5 KB
 static uint32_t g_lastFrameAt = 0;
 static bool g_otaActive = false;
 static bool g_topOk = false;
@@ -153,6 +167,7 @@ static void renderTop(uint32_t now) {
 
   top.fillSprite(TFT_BLACK);
   if (view == View::Music) {
+    PHASE(6);
     music.drawTop(top, now);
   } else if (view == View::Clock) {
     drawClockView(top, brain, now);
@@ -161,7 +176,8 @@ static void renderTop(uint32_t now) {
   } else {
     const bool themed = g_faceStyle == 1 && g_char != Character::None;
     if (g_faceStyle == 0 && g_char != Character::None) {
-      g_charFace.draw(top, g_char, EYES_W / 2, static_cast<int>(82 - 4 * e), 0.88f, brain.currentMood(), now);
+      PHASE(7);
+      g_charFace.draw(top, g_char, EYES_W / 2, static_cast<int>(82 - 4 * e), 0.88f, brain.currentMood(), now, eyes.expr());
     } else {
       const int ey = static_cast<int>(84 - 6 * e);
       const float es = 1.0f + 0.08f * e;
@@ -176,10 +192,18 @@ static void renderTop(uint32_t now) {
       CharAnim a{};
       if (themed) {
         a = g_charFace.anim(brain.currentMood(), now);
-        drawThemedBack(top, g_char, eyes.geo(), k, a);  // last frame's eye position (33 ms old)
+        a.joy = max(a.joy, eyes.expr().happy);  // laugh / love also lift moustache, wobble antennae
       }
+      PHASE(8);
       eyes.draw(top, EYES_W / 2, themed ? 80 : ey, k);
-      if (themed) drawThemedFront(top, g_char, eyes.geo(), k, a);
+      if (themed) {
+        // After the eyes: the face fills only what is still black, so lid / smile cut-outs
+        // show the helmet / skin behind them, and it sits on this frame's eye position.
+        PHASE(9);
+        drawThemedBack(top, g_char, eyes.geo(), k, a);
+        PHASE(10);
+        drawThemedFront(top, g_char, eyes.geo(), k, a);
+      }
     }
     drawClaudeBadge(now);
   }
@@ -190,7 +214,9 @@ static void renderTop(uint32_t now) {
     const int cover = static_cast<int>(EYES_H * (1.0f - t / 260.0f));
     top.fillRect(0, EYES_H - cover, EYES_W, cover, TFT_BLACK);
   }
+  PHASE(12);
   top.pushSprite(0, g_topY);
+  PHASE(0);
 }
 
 // ---------------------------------------------------------------- http helpers
@@ -220,6 +246,7 @@ static void sendErr(const char *e) { server.send(400, "application/json", String
 // ---------------------------------------------------------------- routes
 
 static void handleState() {
+  PHASE(20);
   JsonDocument doc;
   if (!parseBody(doc)) return;
 
@@ -270,20 +297,42 @@ static void handleState() {
     const String f = doc["face"].as<const char *>();
     g_faceStyle = f == "themed" ? 1 : (f == "classic" ? 2 : 0);
   }
+  PHASE(40);
   brain.apply(msg);
+  PHASE(41);
   server.send(200, "application/json", "{\"ok\":true,\"events\":" + brain.takeEventsJson() + "}");
 }
 
 // ---------------------------------------------------------------- media mode
 
+// This clone panel garbles small address windows (the decoder's 16x16 tiles came out as
+// noise / stripes), while full-width pushes are fine (everything else is drawn that way).
+// So tiles are gathered into a full-width strip and each MCU row is pushed in one go.
+static constexpr int kStripRows = 16;  // tallest MCU (4:2:0)
+static constexpr size_t kStripBytes = SCREEN_W * kStripRows * 2;
+static constexpr size_t kJpgSpriteMax = 48000;  // inside the 96 KB face sprite, after the strip
+static uint16_t *g_strip = nullptr;  // borrows the face sprite's buffer (the face isn't drawn in media mode)
+static int g_imgX0 = 0, g_imgX1 = SCREEN_W;  // image span on screen this frame
+
 static bool jpgToTft(int16_t x, int16_t y, uint16_t w, uint16_t h, uint16_t *bmp) {
   if (y >= SCREEN_H) return false;
-  tft.pushImage(x, y, w, h, bmp);
+  if (!g_strip) {
+    tft.pushImage(x, y, w, h, bmp);
+    return true;
+  }
+  if (x <= g_imgX0) memset(g_strip, 0, SCREEN_W * kStripRows * 2);  // new MCU row: black margins
+  const int rows = min((int)h, kStripRows);
+  for (int r = 0; r < rows; r++) {
+    const int x0 = max(0, (int)x), x1 = min(SCREEN_W, x + (int)w);
+    if (x1 > x0) memcpy(g_strip + r * SCREEN_W + x0, bmp + r * w + (x0 - x), (x1 - x0) * 2);
+  }
+  if (x + w >= g_imgX1) tft.pushImage(0, y, SCREEN_W, min(rows, SCREEN_H - y), g_strip);  // row complete
   return true;
 }
 
 static void mediaStop() {
-  free(g_jpg);  // always: a failed first frame must not leak the buffer
+  if (!g_jpgInSprite) free(g_jpg);  // always: a failed first frame must not leak the buffer
+  g_jpgInSprite = false;
   g_jpg = nullptr;
   g_jpgCap = 0;
   if (!g_media) return;
@@ -293,14 +342,47 @@ static void mediaStop() {
   panel.markDirty();
 }
 
+// Frame buffer: the 96 KB face sprite is idle in media mode, so the JPEG goes there (after
+// the decode strip). No heap needed (it was fragmenting); heap fallback for an 8-bit sprite.
+static size_t jpgBuffer() {
+  if (!g_jpg && g_topOk && top.getColorDepth() == 16) {
+    g_jpg = static_cast<uint8_t *>(top.getPointer()) + kStripBytes;
+    g_jpgCap = kJpgSpriteMax;
+    g_jpgInSprite = true;
+  }
+  if (!g_jpg && heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) >= kJpgMax + 2048) {  // keep room for WiFi
+    g_jpg = static_cast<uint8_t *>(malloc(kJpgMax));
+    g_jpgCap = g_jpg ? kJpgMax : 0;
+    g_jpgInSprite = false;
+  }
+  return g_jpg ? g_jpgCap : 0;
+}
+
+// Draws the JPEG in g_jpg (enters media mode). Returns the decoder result (0 = ok).
+static int showJpg(size_t len) {
+  g_lastFrameAt = millis();
+  if (!g_media) {
+    g_media = true;
+    tft.fillScreen(TFT_BLACK);
+  }
+  uint16_t w = 0, h = 0;
+  TJpgDec.getJpgSize(&w, &h, g_jpg, len);
+  g_strip = (g_topOk && top.getColorDepth() == 16) ? static_cast<uint16_t *>(top.getPointer()) : nullptr;
+  const int x = max(0, (SCREEN_W - (int)w) / 2), y = max(0, (SCREEN_H - (int)h) / 2);
+  g_imgX0 = x;
+  g_imgX1 = min(SCREEN_W, x + (int)w);
+  PHASE(3);
+  const int jr = TJpgDec.drawJpg(x, y, g_jpg, len);
+  PHASE(0);
+  return jr;
+}
+
 static void handleFrameUpload() {
+  PHASE(31);
   HTTPUpload &up = server.upload();
   if (up.status == UPLOAD_FILE_START) {
     g_jpgLen = 0;
-    if (!g_jpg && heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) >= kJpgMax + 2048) {  // keep room for WiFi
-      g_jpg = static_cast<uint8_t *>(malloc(kJpgMax));
-      g_jpgCap = g_jpg ? kJpgMax : 0;
-    }
+    jpgBuffer();
   } else if (up.status == UPLOAD_FILE_WRITE) {
     if (g_jpg && g_jpgLen + up.currentSize <= g_jpgCap) memcpy(g_jpg + g_jpgLen, up.buf, up.currentSize);
     g_jpgLen += up.currentSize;
@@ -308,23 +390,82 @@ static void handleFrameUpload() {
 }
 
 static void handleFrame() {
+  PHASE(30);
   if (!g_jpg) return sendErr("no memory");
   if (g_jpgLen == 0 || g_jpgLen > g_jpgCap) {
     if (!g_media) mediaStop();  // frees the buffer
     return sendErr("bad frame");
   }
-  g_lastFrameAt = millis();
-  if (!g_media) {
-    g_media = true;
-    tft.fillScreen(TFT_BLACK);
+  const int jr = showJpg(g_jpgLen);
+  server.send(200, "application/json", String("{\"ok\":") + (jr == 0 ? "true" : "false") + ",\"jr\":" + jr + "}");
+}
+
+// Raw link on TCP port 81 (the companion's path for anything big):
+//   [type u8][u32 little-endian length][bytes]  ->  1 byte reply: 'K' ok, 'E' error.
+//   type 'J' = JPEG frame (media mode), 'A' = album art (ART_SIZE^2 big-endian RGB565).
+// One persistent connection, no HTTP parsing: the WebServer crashed reading big bodies
+// (album art JSON put the robot in a boot loop; multipart frames crashed it now and then).
+static WiFiServer g_frameSrv(81);
+static WiFiClient g_frameCli;
+static uint8_t g_artBuf[ART_SIZE * ART_SIZE * 2];
+
+// Reads exactly len bytes into dst (or drains them if dst is null). False on timeout / drop.
+static bool readExact(uint8_t *dst, size_t len) {
+  size_t got = 0;
+  uint32_t last = millis();
+  while (got < len && g_frameCli.connected() && millis() - last < 2000) {
+    const int avail = g_frameCli.available();
+    if (avail <= 0) {
+      delay(1);
+      continue;
+    }
+    uint8_t sink[256];
+    const size_t want = min((size_t)avail, len - got);
+    const int n = dst ? g_frameCli.read(dst + got, want) : g_frameCli.read(sink, min(want, sizeof(sink)));
+    if (n > 0) {
+      got += n;
+      last = millis();
+    }
   }
-  uint16_t w = 0, h = 0;
-  TJpgDec.getJpgSize(&w, &h, g_jpg, g_jpgLen);
-  TJpgDec.drawJpg((SCREEN_W - (int)w) / 2, (SCREEN_H - (int)h) / 2, g_jpg, g_jpgLen);
-  server.send(200, "application/json", String("{\"ok\":true,\"heap\":") + ESP.getFreeHeap() + "}");
+  return got == len;
+}
+
+static void pollFrameStream() {
+  if (!g_frameCli || !g_frameCli.connected()) {
+    WiFiClient c = g_frameSrv.available();
+    if (!c) return;
+    g_frameCli = c;
+    g_frameCli.setNoDelay(true);
+  }
+  if (g_frameCli.available() < 5) return;
+  uint8_t hdr[5];
+  if (!readExact(hdr, 5)) return g_frameCli.stop();
+  const uint8_t type = hdr[0];
+  uint32_t len;
+  memcpy(&len, hdr + 1, 4);
+  bool ok = false;
+  if (type == 'A') {
+    const bool fits = len == sizeof(g_artBuf);
+    if (!readExact(fits ? g_artBuf : nullptr, len)) return g_frameCli.stop();
+    ok = fits && music.setArt(g_artBuf, len);
+  } else if (type == 'J') {
+    const size_t cap = jpgBuffer();
+    const bool fits = len > 0 && len <= cap;
+    if (!readExact(fits ? g_jpg : nullptr, len)) {
+      g_frameCli.stop();
+      if (!g_media) mediaStop();
+      return;
+    }
+    ok = fits && showJpg(len) == 0;
+    if (!ok && !g_media) mediaStop();
+  } else {
+    return g_frameCli.stop();  // unknown: resync by reconnecting
+  }
+  g_frameCli.write(ok ? 'K' : 'E');
 }
 
 static void handleMedia() {
+  PHASE(32);
   JsonDocument doc;
   if (!parseBody(doc)) return;
   mediaStop();
@@ -332,6 +473,7 @@ static void handleMedia() {
 }
 
 static void handleView() {
+  PHASE(22);
   JsonDocument doc;
   if (!parseBody(doc)) return;
   const String v = doc["view"] | "next";
@@ -343,6 +485,7 @@ static void handleView() {
 }
 
 static void handleTimer() {
+  PHASE(23);
   JsonDocument doc;
   if (!parseBody(doc)) return;
   const String action = doc["action"] | "";
@@ -353,6 +496,7 @@ static void handleTimer() {
 }
 
 static void handleStopwatch() {
+  PHASE(24);
   JsonDocument doc;
   if (!parseBody(doc)) return;
   const String action = doc["action"] | "toggle";
@@ -362,6 +506,7 @@ static void handleStopwatch() {
 }
 
 static void handleSay() {
+  PHASE(21);
   JsonDocument doc;
   if (!parseBody(doc)) return;
   const char *text = doc["text"] | "";
@@ -371,6 +516,7 @@ static void handleSay() {
 }
 
 static void handleMood() {
+  PHASE(25);
   JsonDocument doc;
   if (!parseBody(doc)) return;
   Mood m;
@@ -382,6 +528,7 @@ static void handleMood() {
 }
 
 static void handleAnim() {
+  PHASE(26);
   JsonDocument doc;
   if (!parseBody(doc)) return;
   const String n = doc["name"] | "";
@@ -392,6 +539,7 @@ static void handleAnim() {
 }
 
 static void handleClaude() {
+  PHASE(27);
   JsonDocument doc;
   if (!parseBody(doc)) return;
   brain.setClaude(doc["state"] | "none", doc["project"] | "");
@@ -399,6 +547,7 @@ static void handleClaude() {
 }
 
 static void handlePomodoro() {
+  PHASE(28);
   JsonDocument doc;
   if (!parseBody(doc)) return;
   if (!brain.pomodoro(doc["action"] | "")) return sendErr("bad action");
@@ -406,6 +555,7 @@ static void handlePomodoro() {
 }
 
 static void handleArt() {
+  PHASE(29);
   JsonDocument doc;
   if (!parseBody(doc)) return;
   const char *b64 = doc["data"] | "";
@@ -418,9 +568,12 @@ static void handleArt() {
   sendOk();
 }
 
-static void handleSettingsGet() { server.send(200, "application/json", g_settings.toJson()); }
+static void handleSettingsGet() {
+  PHASE(35); server.send(200, "application/json", g_settings.toJson()); 
+}
 
 static void handleSettingsPost() {
+  PHASE(34);
   JsonDocument doc;
   if (!parseBody(doc)) return;
   const uint8_t oldRot = g_settings.rotation;
@@ -435,6 +588,7 @@ static void handleSettingsPost() {
 
 // Legacy v1 endpoint: {"rotation":1|3,"name":"..."}
 static void handleConfig() {
+  PHASE(33);
   JsonDocument doc;
   if (!parseBody(doc)) return;
   JsonDocument mapped;
@@ -478,9 +632,24 @@ static void onNetworkUp() {
     panel.markDirty();
   });
   ArduinoOTA.begin();
+  g_frameSrv.begin();
+  g_frameSrv.setNoDelay(true);
 
-  server.on("/", HTTP_GET, []() { server.send_P(200, "text/html", kWebApp); });
-  server.on("/api/status", HTTP_GET, []() { server.send(200, "application/json", brain.statusJson(millis())); });
+  server.on("/", HTTP_GET, []() {
+    PHASE(37);
+    server.send_P(200, "text/html", kWebApp);
+  });
+  server.on("/api/status", HTTP_GET, []() {
+    PHASE(36);
+    server.send(200, "application/json", brain.statusJson(millis()));
+  });
+  // Why the last reset happened (1 power-on, 3 software, 4 panic/crash, 5-7 watchdog, 9 brownout).
+  server.on("/api/diag", HTTP_GET, []() {
+    PHASE(38);
+    server.send(200, "application/json", String("{\"ok\":true,\"reset\":") + (int)esp_reset_reason() + ",\"heap\":" + ESP.getFreeHeap() +
+                                             ",\"maxblk\":" + heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) + ",\"up\":" + millis() / 1000 +
+                                             ",\"stack_free\":" + uxTaskGetStackHighWaterMark(nullptr) + ",\"crash_phase\":" + g_crashPhase + "}");
+  });
   server.on("/api/settings", HTTP_GET, handleSettingsGet);
   server.on("/api/settings", HTTP_POST, handleSettingsPost);
   server.on("/api/state", HTTP_POST, handleState);
@@ -505,6 +674,8 @@ static void onNetworkUp() {
 // ---------------------------------------------------------------- arduino
 
 void setup() {
+  g_crashPhase = (esp_reset_reason() == ESP_RST_PANIC) ? g_phase : 0;
+  g_phase = 0;
   Serial.begin(115200);
   delay(100);
 
@@ -555,7 +726,11 @@ void loop() {
   if (g_netUp) {
     ArduinoOTA.handle();
     if (g_otaActive) return;
+    PHASE(1);
     server.handleClient();
+    PHASE(2);
+    pollFrameStream();
+    PHASE(0);
     // Laptop hotspot can vanish (Windows turns it off when idle); the
     // ESP32's own auto-reconnect sometimes gives up, so keep nudging it.
     static uint32_t lostAt = 0, lastTry = 0;
@@ -577,8 +752,11 @@ void loop() {
   }
 
   const uint32_t now = millis();
+  PHASE(4);
   brain.update(now);
+  PHASE(5);
   eyes.update(now);
+  PHASE(0);
   if (g_media) {  // companion owns the screen; 6 s without a frame = it's gone, take the screen back
     if (now - g_lastFrameAt > 6000) mediaStop();
     else return;
@@ -587,5 +765,7 @@ void loop() {
     g_lastFrame = now;
     renderTop(now);
   }
+  PHASE(11);
   panel.update(now);
+  PHASE(0);
 }

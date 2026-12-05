@@ -135,6 +135,7 @@ html.native ::-webkit-scrollbar-track{background:#000}
 <nav>
   <div class="logo"><div class="eyes"><i></i><i></i></div>bell</div>
   <a data-p="ask">Ask Bell <span class="kbd" style="margin-left:auto">Ctrl K</span></a>
+  <a data-p="dialogues">Dialogues</a>
   <a data-p="today" class="on">Today</a>
   <a data-p="tasks">Tasks</a>
   <a data-p="remind">Reminders</a>
@@ -165,6 +166,13 @@ html.native ::-webkit-scrollbar-track{background:#000}
     <div class="composer"><button class="mic" id="micbtn" title="Talk (or hold Alt+Space anywhere)" onclick="micToggle()"><svg viewBox="0 0 24 24"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V22h2v-3.08A7 7 0 0 0 19 12h-2z"/></svg></button><textarea id="askin" rows="1" placeholder="Talk to Bell... (Enter to send, Shift+Enter for new line)"></textarea><button class="pri" onclick="askSend()">Send</button></div>
     <div class="level" id="level"><i></i></div>
   </div>
+</section>
+
+<!-- DIALOGUES -->
+<section class="page" id="p-dialogues">
+  <div class="top"><div><h1>Dialogues</h1><div class="sub" id="dlgsub">the character's signature lines &middot; or say "dialogue 3" / right-click the notch</div></div>
+    <button class="pri" onclick="dlgSay(0)">Next dialogue</button></div>
+  <div class="views" id="dlglist"></div>
 </section>
 
 <!-- TODAY -->
@@ -355,7 +363,7 @@ function addHabit(){const n=$("#hname").value.trim();if(!n)return;api("POST","/a
 function focus(m){api("POST","/api/focus",{minutes:m}).then(()=>toast(m?`focus ${m} min`:"focus off"))}
 function pref(p){api("POST","/api/prefs",p).then(()=>toast("saved"))}
 function addBlock(){const v=$("#newblock").value.trim().toLowerCase();if(!v)return;pref({focus_block:[...S.prefs.focus_block,v]});$("#newblock").value=""}
-document.querySelectorAll("nav a[data-p]").forEach(a=>a.onclick=()=>{document.querySelectorAll("nav a").forEach(x=>x.classList.toggle("on",x===a));document.querySelectorAll(".page").forEach(p=>p.classList.toggle("on",p.id==="p-"+a.dataset.p))});
+document.querySelectorAll("nav a[data-p]").forEach(a=>a.onclick=()=>{if(a.dataset.p==="dialogues")dlgLoad();document.querySelectorAll("nav a").forEach(x=>x.classList.toggle("on",x===a));document.querySelectorAll(".page").forEach(p=>p.classList.toggle("on",p.id==="p-"+a.dataset.p))});
 document.querySelectorAll(".switch[data-pref]").forEach(s=>s.onclick=()=>pref({[s.dataset.pref]:!S.prefs[s.dataset.pref]}));
 Object.entries(PERS).forEach(([k,v])=>{const b=document.createElement("button");b.textContent=v;b.dataset.k=k;b.onclick=()=>pref({personality:k});$("#persona").appendChild(b)});
 ["happy","excited","love","sus","sleepy","surprised","focus","angry","sad"].forEach(m=>{const b=document.createElement("button");b.textContent=m;b.onclick=()=>pet("/api/mood",{mood:m,ms:6000});$("#moods").appendChild(b)});
@@ -414,13 +422,17 @@ async function petAnim(n){try{const r=await fetch("/pet/api/anim",{method:"POST"
 setTimeout(()=>{const E=$("#eyecols");if(E)E.innerHTML=EYECOLS.map(([t,c])=>`<button class="sm ghost" onclick="eyeCol('${t}')"><span style="display:inline-block;width:12px;height:12px;border-radius:50%;background:${c};margin-right:6px;vertical-align:-1px"></span>${t}</button>`).join("");const A=$("#anims");if(A)A.innerHTML=ANIMS.map(n=>`<button class="sm ghost" onclick="petAnim('${n}')">${n}</button>`).join("");faceUi()},400);
 setInterval(faceUi,2000);
 let MEDIA={items:[],playing:null};
-function mediaRender(){const L=$("#mlist");if(!L)return;L.innerHTML=MEDIA.items.length?MEDIA.items.map(m=>{const on=MEDIA.playing===m.id;const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));return `<div class="item"><div class="grow"><b>${esc(m.name)}</b><div class="hint" style="margin:0">${m.kind} · ${m.frames} frame${m.frames===1?"":"s"}${on?" · <b>on the robot</b>":""}</div></div><button class="sm ${on?"ghost":"pri"}" onclick="${on?"mediaStop()":`mediaPlay('${m.id}')`}">${on?"Stop":"Show"}</button><button class="sm ghost" onclick="mediaDel('${m.id}')">Delete</button></div>`}).join(""):'<div class="hint">Nothing uploaded yet.</div>'}
+function mediaRender(){const L=$("#mlist");if(!L)return;L.innerHTML=MEDIA.items.length?MEDIA.items.map(m=>{const on=MEDIA.playing===m.id;const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));return `<div class="item"><div class="grow"><b>${esc(m.name)}</b><div class="hint" style="margin:0">${m.kind} · ${m.frames} frame${m.frames===1?"":"s"}${on?" · <b>on the robot</b>":""}</div></div><button class="sm ${on?"ghost":"pri"}" onclick="${on?"mediaStop()":`mediaPlay('${m.id}')`}">${on?"Stop":"Show"}</button><button class="sm ghost" title="Turn 90° clockwise" onclick="mediaRot('${m.id}')">Rotate ${m.rot?`(${m.rot}°)`:""}</button><button class="sm ghost" onclick="mediaDel('${m.id}')">Delete</button></div>`}).join(""):'<div class="hint">Nothing uploaded yet.</div>'}
 async function mediaLoad(){try{MEDIA=await (await fetch("/api/media")).json();mediaRender()}catch(e){}}
 async function mediaUpload(f){if(!f)return;$("#mstat").textContent="Converting "+f.name+"...";try{const r=await fetch("/api/media/upload?name="+encodeURIComponent(f.name),{method:"POST",body:f});const j=await r.json();if(j.ok===false){$("#mstat").textContent="Couldn't use that: "+j.err;return}MEDIA=j;mediaRender();$("#mstat").textContent="On the robot now";toast("showing on the robot")}catch(e){$("#mstat").textContent="Upload failed"}$("#mfile").value=""}
 async function mediaPlay(id){MEDIA=await api2("/api/media/play",{id});mediaRender();toast("showing on the robot")}
+async function mediaRot(id){toast("rotating...");const j=await api2("/api/media/rotate",{id});if(j.ok===false){toast(j.err||"couldn't rotate");return}MEDIA=j;mediaRender();toast("rotated")}
 async function mediaStop(){MEDIA=await api2("/api/media/stop");mediaRender();toast("back to the face")}
 async function mediaDel(id){const r=await fetch("/api/media/"+encodeURIComponent(id),{method:"DELETE"});MEDIA=await r.json();mediaRender()}
 setTimeout(mediaLoad,300);
+const DLG_NAME={modi:"Modi",prime:"Prime",allmight:"All Might"};
+async function dlgLoad(){try{const j=await (await fetch("/api/ai/dialogues")).json();$("#dlgsub").textContent=(DLG_NAME[j.persona]||"Bell")+"'s signature lines · or say \"dialogue 3\" / right-click the notch";$("#dlglist").innerHTML=j.titles.map((t,i)=>`<button onclick="dlgSay(${i+1})"><b>${i+1}. ${esc(t)}</b><span>tap to say it</span></button>`).join("")}catch(e){}}
+async function dlgSay(n){try{const j=await api2("/api/ai/dialogue",{n});toast(j.ok?j.line:(j.err||"couldn't say it"))}catch(e){toast("Bell is offline")}}
 async function api2(u,b){const r=await fetch(u,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b||{})});return r.json()}
 function aiFace(t){$("#aiface").classList.toggle("think",t)}
 async function aiStatus(){try{const j=await (await fetch("/api/ai/status")).json();aiReady=j.ready;$("#aistat").textContent=j.ready?("brain: "+j.model+" (local)"):("brain offline: "+j.why)}catch(e){$("#aistat").textContent="brain offline"}}

@@ -268,7 +268,7 @@ fn run(cfg: Config) {
         voice::set_prerender(prime::all_lines(&p.name, &p.personality));
     }
     wake::start(shared.clone(), tx.clone());
-    server::start(shared.clone(), tx, cfg.host.clone());
+    server::start(shared.clone(), tx.clone(), cfg.host.clone());
 
     let pet = cfg.overlay.then(overlay::start);
     let mut overlay_said: Option<Instant> = None;
@@ -406,6 +406,12 @@ fn run(cfg: Config) {
             sh.store.prefs.voice = true;
             sh.store.save();
             // The hello is said on the next tick, once the persona has followed the voice.
+        }
+        if let Some(n) = overlay::take_dialogue_pick() {
+            voice::set_muted(false);
+            if let Err(e) = ai::say_dialogue(&shared, &tx, (n > 0).then_some(n)) {
+                crate::log(&format!("dialogue: {e}"));
+            }
         }
         if let Some(f) = overlay::take_face_pick() {
             let mut sh = shared.lock().unwrap();
@@ -553,7 +559,7 @@ fn run(cfg: Config) {
             if track_key != art_key && device.is_online() {
                 if art_tries == 0 || art_tries.is_multiple_of(4) {
                     if let Some(a) = m.thumbnail().and_then(|b| art::process(&b)) {
-                        if device.send_art(&a.b64) {
+                        if device.send_art(&a.raw) {
                             art_key = track_key.clone();
                             art_color = Some(a.color);
                             art_tries = 0;

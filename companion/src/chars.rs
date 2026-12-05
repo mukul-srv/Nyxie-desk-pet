@@ -84,6 +84,76 @@ impl Pen<'_> {
         let (d, e) = self.p(x1, y1);
         line(self.s, a, b, d, e, (w * self.k).max(1.0), col);
     }
+    fn paint(&self, col: Color) -> tiny_skia::Paint<'static> {
+        let mut paint = tiny_skia::Paint::default();
+        paint.set_color(col);
+        paint.anti_alias = true;
+        paint.blend_mode = self.mode;
+        paint
+    }
+    /// Smooth filled shape through the points (Catmull-Rom). Several contours fill even-odd,
+    /// so an inner contour cuts a hole (e.g. the face inside the hair + beard).
+    fn blob(&mut self, contours: &[&[(f32, f32)]], col: Color) {
+        let mut pb = tiny_skia::PathBuilder::new();
+        for pts in contours {
+            let v: Vec<(f32, f32)> = pts.iter().map(|&(x, y)| self.p(x, y)).collect();
+            smooth_into(&mut pb, &v, true);
+        }
+        if let Some(path) = pb.finish() {
+            let paint = self.paint(col);
+            self.s.fill_path(&path, &paint, tiny_skia::FillRule::EvenOdd, tiny_skia::Transform::identity(), None);
+        }
+    }
+    /// Smooth open stroke through the points, round caps.
+    fn stroke(&mut self, pts: &[(f32, f32)], w: f32, col: Color) {
+        let v: Vec<(f32, f32)> = pts.iter().map(|&(x, y)| self.p(x, y)).collect();
+        let mut pb = tiny_skia::PathBuilder::new();
+        smooth_into(&mut pb, &v, false);
+        if let Some(path) = pb.finish() {
+            let paint = self.paint(col);
+            let st = tiny_skia::Stroke { width: (w * self.k).max(1.0), line_cap: tiny_skia::LineCap::Round, ..Default::default() };
+            self.s.stroke_path(&path, &paint, &st, tiny_skia::Transform::identity(), None);
+        }
+    }
+}
+
+/// Catmull-Rom spline through `pts` as cubic Béziers (passes through every point).
+fn smooth_into(pb: &mut tiny_skia::PathBuilder, pts: &[(f32, f32)], closed: bool) {
+    let n = pts.len();
+    if n < 2 {
+        return;
+    }
+    let get = |i: isize| -> (f32, f32) {
+        if closed {
+            pts[i.rem_euclid(n as isize) as usize]
+        } else {
+            pts[i.clamp(0, n as isize - 1) as usize]
+        }
+    };
+    pb.move_to(pts[0].0, pts[0].1);
+    let segs = if closed { n } else { n - 1 };
+    for i in 0..segs as isize {
+        let (p0, p1, p2, p3) = (get(i - 1), get(i), get(i + 1), get(i + 2));
+        pb.cubic_to(
+            p1.0 + (p2.0 - p0.0) / 6.0,
+            p1.1 + (p2.1 - p0.1) / 6.0,
+            p2.0 - (p3.0 - p1.0) / 6.0,
+            p2.1 - (p3.1 - p1.1) / 6.0,
+            p2.0,
+            p2.1,
+        );
+    }
+    if closed {
+        pb.close();
+    }
+}
+
+/// Mirror a right-half outline (x >= 0, top centre to bottom centre) into a full closed loop.
+fn mirrored(half: &[(f32, f32)]) -> Vec<(f32, f32)> {
+    let mut v: Vec<(f32, f32)> = half.to_vec();
+    let n = half.len();
+    v.extend(half[1..n - 1].iter().rev().map(|&(x, y)| (-x, y)));
+    v
 }
 
 pub fn draw(ch: Character, layer: &mut Pixmap, fx: &mut Pixmap, cx: f32, cy: f32, k: f32, a: &Anim) {
@@ -238,7 +308,7 @@ fn modi(layer: &mut Pixmap, fx: &mut Pixmap, cx: f32, cy: f32, k: f32, a: &Anim)
     let skin_dk = c(176, 124, 90);
     let white = c(240, 240, 238);
     let white_dk = c(206, 206, 204);
-    let frame = c(110, 90, 55);
+    let frame = c(255, 126, 20); // orange frames
     let ink = c(45, 32, 26);
     let lips = c(168, 92, 82);
     let saffron = c(255, 153, 51);
@@ -289,12 +359,12 @@ fn modi(layer: &mut Pixmap, fx: &mut Pixmap, cx: f32, cy: f32, k: f32, a: &Anim)
     let eh = (2.8 * a.open).max(0.5);
     p.oval(-15.0 + lx, -4.0 + ly, 4.2, eh, ink);
     p.oval(15.0 + lx, -4.0 + ly, 4.2, eh, ink);
-    // Rimless glasses: thin gold frame, faint lens
+    // Glasses: orange frame, faint lens
     for side in [-1.0f32, 1.0] {
         let x0 = if side < 0.0 { -28.0 } else { 5.0 };
         p.rrect(x0, -11.0, 23.0, 15.0, 5.0, ca(200, 225, 240, 0.22));
-        p.line(x0 + 2.0, -11.0, x0 + 21.0, -11.0, 1.4, frame);
-        p.line(x0 + 2.0, 4.0, x0 + 21.0, 4.0, 1.0, frame);
+        p.line(x0 + 2.0, -11.0, x0 + 21.0, -11.0, 2.2, frame);
+        p.line(x0 + 2.0, 4.0, x0 + 21.0, 4.0, 1.4, frame);
     }
     p.line(-5.0, -7.0, 5.0, -7.0, 1.4, frame);
     p.line(-28.0, -8.0, -37.0, -4.0, 1.4, frame);
@@ -310,6 +380,29 @@ fn modi(layer: &mut Pixmap, fx: &mut Pixmap, cx: f32, cy: f32, k: f32, a: &Anim)
             f.line(*x, y - sz, *x, y + sz, 2.0, ca(255, 153, 51, amt));
         }
     }
+}
+
+/// Modi's head offset (design units) and chin drop: the head lags the eyes (parallax),
+/// drifts a little on its own, and the chin drops while he talks.
+fn modi_head(a: &Anim) -> (f32, f32) {
+    (-a.look_x * 13.0 + (a.now / 1900.0).sin() * 1.2, a.mouth * 7.0)
+}
+
+/// Modi's themed hair: (cap, sideburns + beard) outlines in design units around the eyes.
+fn modi_hair(jaw: f32) -> (Vec<(f32, f32)>, Vec<(f32, f32)>) {
+    let cap = mirrored(&[
+        (0.0, -96.0), (52.0, -94.0), (94.0, -82.0), (120.0, -60.0), (128.0, -36.0), (116.0, -42.0), (92.0, -60.0),
+        (50.0, -71.0), (0.0, -73.0),
+    ]);
+    let outer = [(130.0, -6.0), (127.0, 24.0), (114.0, 52.0), (88.0, 76.0), (48.0, 92.0 + jaw * 0.6)];
+    let inner = [(118.0, -6.0), (117.0, 18.0), (107.0, 38.0), (86.0, 52.0), (50.0, 61.0)];
+    let mut beard: Vec<(f32, f32)> = outer.to_vec();
+    beard.push((0.0, 99.0 + jaw));
+    beard.extend(outer.iter().rev().map(|&(x, y)| (-x, y)));
+    beard.extend(inner.iter().map(|&(x, y)| (-x, y)));
+    beard.push((0.0, 70.0 + jaw));
+    beard.extend(inner.iter().rev().copied());
+    (cap, beard)
 }
 
 // ------------------------------------------------------------------ Themed eyes
@@ -436,16 +529,20 @@ pub fn themed_back(ch: Character, layer: &mut Pixmap, g: &EyeGeo, a: &Anim) {
             p.poly(&[(-114.0, -62.0), (114.0, -62.0), (108.0, 0.0), (60.0, 44.0), (0.0, 78.0), (-60.0, 44.0), (-108.0, 0.0)], skin);
         }
         Character::Modi => {
-            let white = c(240, 240, 238);
-            let mut p = Pen { s: layer, cx, cy, k, mode: behind };
-            p.oval(0.0, -64.0, 112.0, 20.0, white);
-            p.oval(-120.0, -12.0, 11.0, 32.0, white);
-            p.oval(120.0, -12.0, 11.0, 32.0, white);
-            p.poly(
-                &[(-116.0, 0.0), (-104.0, 46.0), (-64.0, 72.0), (0.0, 84.0), (64.0, 72.0), (104.0, 46.0), (116.0, 0.0), (94.0, 34.0),
-                  (54.0, 54.0), (0.0, 60.0), (-54.0, 54.0), (-94.0, 34.0)],
-                white,
-            );
+            // Swept-back hair cap, then sideburns flowing into a full beard; ears peek
+            // out between them. The head lags the eyes (parallax), the chin drops as he talks.
+            let (hx, jaw) = modi_head(a);
+            let mut p = Pen { s: layer, cx: cx + hx * k, cy, k, mode: behind };
+            let (cap, beard) = modi_hair(jaw);
+            let (white, rim) = (c(244, 243, 240), c(140, 140, 138));
+            p.blob(&[&cap], white);
+            p.blob(&[&beard], white);
+            let grow = |v: &[(f32, f32)]| -> Vec<(f32, f32)> { v.iter().map(|&(x, y)| (x * 1.03, y * 1.02 + 1.8)).collect() };
+            p.blob(&[&grow(&cap)], rim);
+            p.blob(&[&grow(&beard)], rim);
+            for s in [-1.0f32, 1.0] {
+                p.oval(s * 124.0, -19.0, 7.5, 12.0, c(196, 142, 104));
+            }
         }
     }
 }
@@ -521,50 +618,76 @@ pub fn themed_front(ch: Character, layer: &mut Pixmap, fx: &mut Pixmap, g: &EyeG
             }
         }
         Character::Modi => {
-            let frame = c(176, 140, 64);
-            // Glasses hug the eyes (their real size), slightly lower than centre like reading glasses
-            for (ex, ew, eh) in [(g.lx, g.lw, g.lh), (g.rx, g.rw, g.rh)] {
-                let (w, h) = (ew + 16.0 * k, eh * 0.78 + 10.0 * k);
-                let (x0, y0) = (ex - w / 2.0, g.y - h / 2.0 + 4.0 * k);
-                rrect_stroke(layer, x0, y0, w, h, 12.0 * k, 3.2 * k, frame);
+            let (hx, jaw) = modi_head(a);
+            let hcx = cx + hx * k; // the head (hair, beard, mouth) lags the eyes a little
+            let gold = c(255, 126, 20); // orange frames
+            // Hair strands combed back + beard flow lines: direction and depth on the white
+            {
+                let mut h = Pen { s: layer, cx: hcx, cy, k, mode: SS };
+                let strand = c(192, 192, 189);
+                h.stroke(&[(-8.0, -80.0), (-50.0, -84.0), (-92.0, -72.0), (-117.0, -48.0)], 1.8, strand);
+                h.stroke(&[(16.0, -81.0), (58.0, -86.0), (98.0, -73.0), (121.0, -48.0)], 1.8, strand);
+                h.stroke(&[(-30.0, -89.0), (12.0, -91.0), (52.0, -89.0)], 1.4, strand);
+                let b = c(204, 204, 201);
+                for s in [-1.0f32, 1.0] {
+                    h.stroke(&[(s * 121.0, 18.0), (s * 113.0, 44.0), (s * 93.0, 64.0)], 1.5, b);
+                    h.stroke(&[(s * 76.0, 66.0), (s * 56.0, 78.0 + jaw * 0.4), (s * 34.0, 85.0 + jaw * 0.7)], 1.5, b);
+                    h.stroke(&[(s * 20.0, 77.0 + jaw * 0.8), (s * 12.0, 88.0 + jaw)], 1.4, b);
+                }
             }
-            let in_l = g.lx + g.lw / 2.0 + 8.0 * k;
-            let in_r = g.rx - g.rw / 2.0 - 8.0 * k;
-            let by = g.y - g.lh.max(g.rh) * 0.12;
-            crate::face::line(layer, in_l, by, in_r, by, 3.0 * k, frame);
-            let out_l = g.lx - g.lw / 2.0 - 8.0 * k;
-            let out_r = g.rx + g.rw / 2.0 + 8.0 * k;
-            crate::face::line(layer, out_l, by, cx - 122.0 * k, by + 8.0 * k, 2.6 * k, frame);
-            crate::face::line(layer, out_r, by, cx + 122.0 * k, by + 8.0 * k, 2.6 * k, frame);
-            // Glint sliding across the lenses every ~5 s
-            let t = (a.now % 5200.0) / 700.0;
+            // Browline glasses hugging the real eyes: heavy orange top bar, fine lower rim, faint lens
+            let by = g.y - g.lh.max(g.rh) * 0.14;
+            for (ex, ew, eh) in [(g.lx, g.lw, g.lh), (g.rx, g.rw, g.rh)] {
+                let (w, h) = (ew + 18.0 * k, eh * 0.8 + 12.0 * k);
+                let (x0, y0) = (ex - w / 2.0, g.y - h / 2.0 + 4.0 * k);
+                let r = 14.0 * k;
+                rrect_stroke(layer, x0, y0, w, h, r, 2.0 * k, ca(255, 126, 20, 0.9));
+                crate::face::line(layer, x0 + r * 0.45, y0 + 0.8 * k, x0 + w - r * 0.45, y0 + 0.8 * k, 3.6 * k, gold);
+            }
+            {
+                let mut px = Pen { s: layer, cx: 0.0, cy: 0.0, k: 1.0, mode: SS };
+                let (in_l, in_r) = (g.lx + g.lw / 2.0 + 9.0 * k, g.rx - g.rw / 2.0 - 9.0 * k);
+                px.stroke(&[(in_l, by), ((in_l + in_r) / 2.0, by - 3.5 * k), (in_r, by)], 2.6 * k, gold);
+                let (out_l, out_r) = (g.lx - g.lw / 2.0 - 9.0 * k, g.rx + g.rw / 2.0 + 9.0 * k);
+                px.stroke(&[(out_l, by), (hcx - 120.0 * k, by + 4.0 * k)], 2.2 * k, gold);
+                px.stroke(&[(out_r, by), (hcx + 120.0 * k, by + 4.0 * k)], 2.2 * k, gold);
+            }
+            // Soft glint sweeping the lenses every ~5 s
+            let t = (a.now % 5200.0) / 800.0;
             if t < 1.0 {
+                let fade = 1.0 - (2.0 * t - 1.0).abs();
                 for (ex, ew) in [(g.lx, g.lw), (g.rx, g.rw)] {
                     let x = ex - ew / 2.0 + ew * t;
-                    crate::face::line(fx, x, g.y - 20.0 * k, x + 10.0 * k, g.y + 10.0 * k, 3.0 * k, ca(255, 255, 255, 0.6));
+                    crate::face::line(fx, x, g.y - 18.0 * k, x + 9.0 * k, g.y + 8.0 * k, 5.0 * k, ca(255, 255, 255, 0.22 * fade));
+                    crate::face::line(fx, x + 7.0 * k, g.y - 14.0 * k, x + 12.0 * k, g.y, 1.6 * k, ca(255, 255, 255, 0.5 * fade));
                 }
             }
-            // Moustache: two curved lobes drooping at the ends
-            let mut p = Pen { s: layer, cx, cy, k, mode: SS };
-            let white = c(244, 244, 242);
-            // Drooping moustache: thick in the middle, tapering down at the ends.
-            const HALF: [(f32, f32); 9] =
-                [(0.0, 46.0), (-10.0, 45.0), (-22.0, 48.0), (-32.0, 55.0), (-37.0, 63.0), (-29.0, 60.0), (-19.0, 57.0), (-9.0, 56.0), (0.0, 57.0)];
-            let lobe = |side: f32, grow: f32| -> Vec<(f32, f32)> { HALF.iter().map(|&(x, y)| (x * side * grow, 54.0 + (y - 54.0) * grow)).collect() };
-            p.poly(&lobe(1.0, 1.12), c(165, 165, 162)); // outline so it reads on the white beard
-            p.poly(&lobe(-1.0, 1.12), c(165, 165, 162));
-            p.poly(&lobe(1.0, 1.0), white);
-            p.poly(&lobe(-1.0, 1.0), white);
-            // Lips under it: closed = soft smile arc, talking = opening mouth
-            let lips = c(168, 92, 82);
-            if a.mouth > 0.08 {
-                p.oval(0.0, 63.0 + a.mouth * 2.0, 10.0, 2.0 + a.mouth * 5.5, c(70, 25, 25));
-                p.line(-9.0, 61.0, 9.0, 61.0, 1.6, lips);
-            } else {
-                let arc = curve(-11.0, 11.0, 10, |x| 61.0 + 2.5 * (1.0 - (x / 11.0) * (x / 11.0)) + a.joy * 1.0);
-                for s in arc.windows(2) {
-                    p.line(s[0].0, s[0].1, s[1].0, s[1].1, 2.6, lips);
+            let mut p = Pen { s: layer, cx: hcx, cy, k, mode: SS };
+            // Mouth first, so the moustache overlaps it. Talking: it opens with the chin.
+            let lips = c(170, 96, 86);
+            let m = a.mouth;
+            if m > 0.08 {
+                let mouth = mirrored(&[(0.0, 60.0), (11.0, 61.0), (8.0, 63.0 + m * 7.0), (0.0, 64.5 + jaw)]);
+                p.blob(&[&mouth], c(66, 22, 24));
+                if m > 0.35 {
+                    p.blob(&[&mirrored(&[(0.0, 60.5), (8.5, 61.2), (6.0, 63.2), (0.0, 63.4)])], c(236, 232, 226));
                 }
+                p.oval(0.0, 63.0 + jaw * 0.8, 5.0, 1.2 + m * 1.6, c(150, 64, 66));
+            } else {
+                let up = a.joy * 1.8;
+                p.stroke(&[(-12.0, 60.5 - up), (0.0, 64.0 + a.joy * 1.2), (12.0, 60.5 - up)], 2.6, lips);
+            }
+            // Moustache: full in the middle, drooping tips that lift with a smile / speech
+            let lift = a.joy * 4.0 + m * 1.5;
+            let half = |gr: f32| -> Vec<(f32, f32)> {
+                let pts = [(0.0, 47.5), (12.0, 45.5), (25.0, 48.5), (35.0, 55.0), (41.0, 65.0 - lift), (35.0, 63.0 - lift * 0.6),
+                           (24.0, 59.0), (12.0, 57.5), (0.0, 58.5)];
+                mirrored(&pts.iter().map(|&(x, y)| (x * gr, 54.0 + (y - 54.0) * gr)).collect::<Vec<_>>())
+            };
+            p.blob(&[&half(1.1)], c(160, 160, 157));
+            p.blob(&[&half(1.0)], c(246, 246, 244));
+            for s in [-1.0f32, 1.0] {
+                p.stroke(&[(s * 6.0, 52.0), (s * 19.0, 52.5), (s * 31.0, 58.0 - lift * 0.4)], 1.1, c(206, 206, 203));
             }
         }
     }

@@ -1,14 +1,13 @@
 //! Album art -> tiny RGB565 thumbnail + accent colour for the pet.
 
-use base64::Engine;
 use image::imageops::FilterType;
 
 /// Must match ART_SIZE in src/pet/music.h.
 pub const ART_SIZE: u32 = 56;
 
 pub struct Art {
-    /// base64 of ART_SIZE*ART_SIZE big-endian RGB565 pixels.
-    pub b64: String,
+    /// ART_SIZE*ART_SIZE big-endian RGB565 pixels (sent raw over the robot's port-81 link).
+    pub raw: Vec<u8>,
     /// "#rrggbb" vivid accent picked from the cover.
     pub color: String,
 }
@@ -48,7 +47,7 @@ pub fn process(bytes: &[u8]) -> Option<Art> {
     }
 
     Some(Art {
-        b64: base64::engine::general_purpose::STANDARD.encode(&raw),
+        raw,
         color: format!("#{:02x}{:02x}{:02x}", r as u8, g as u8, b as u8),
     })
 }

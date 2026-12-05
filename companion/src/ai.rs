@@ -833,6 +833,17 @@ pub fn handle(mut req: Request, shared: SharedRef, tx: Sender<AppEvent>) {
             Ok(p) => json!({ "ok": true, "plan": p }),
             Err(e) => json!({ "ok": false, "err": e }),
         },
+        (Method::Get, "/api/ai/dialogues") => {
+            let persona = shared.lock().map(|s| s.store.prefs.personality.clone()).unwrap_or_default();
+            json!({ "ok": true, "persona": persona, "titles": crate::prime::dialogue_titles(&persona) })
+        }
+        (Method::Post, "/api/ai/dialogue") => {
+            let n = body["n"].as_u64().filter(|n| *n > 0).map(|n| n as usize);
+            match say_dialogue(&shared, &tx, n) {
+                Ok(line) => json!({ "ok": true, "line": line }),
+                Err(e) => json!({ "ok": false, "err": e }),
+            }
+        }
         (Method::Post, "/api/ai/say") => {
             crate::voice::speak(body["text"].as_str().unwrap_or(""));
             json!({ "ok": true })
@@ -882,4 +893,17 @@ mod tests {
         fill_due_from_text(&mut plain, "- buy milk\n- call mom", "2026-12-02");
         assert_eq!(plain[0]["due"], "");
     }
+}
+
+/// Speaks the persona's dialogue `n` (1-based, None = next in turn); the bubble shows when
+/// the voice starts and the robot nods. Used by the app, the notch menu and "dialogue 3".
+pub fn say_dialogue(shared: &SharedRef, tx: &Sender<AppEvent>, n: Option<usize>) -> Result<String, String> {
+    let (persona, name) = shared.lock().map(|s| (s.store.prefs.personality.clone(), s.store.prefs.name.clone())).map_err(|_| "busy")?;
+    let line = crate::prime::dialogue(&persona, &name, n)?;
+    crate::device::post_async("/api/anim", json!({ "name": "nod" }));
+    let (t2, l2) = (tx.clone(), line.clone());
+    crate::voice::speak_with(&line, Some(Box::new(move || {
+        let _ = t2.send(AppEvent::Reply(l2));
+    })));
+    Ok(line)
 }

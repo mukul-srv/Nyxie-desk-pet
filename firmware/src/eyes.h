@@ -9,6 +9,18 @@ struct EyeGeo {
   float lx = 160, rx = 160, y = 84, lw = 78, lh = 92, rw = 78, rh = 92;
 };
 
+// What the eyes are expressing right now (idle animation + mood), for character faces
+// that draw their own eyes: they bob, squint, look and sparkle the same way.
+struct EyeExpr {
+  float dy = 0;        // vertical bounce, design units (nod / laugh)
+  float happy = 0;     // 0..1 squint-smile
+  float scale = 1;     // pop / shy
+  float lookX = 0, lookY = 0;
+  float lid = 0;       // 0..1 eyelids down (sleepy / eye roll / cry)
+  float wink = 0;      // 0..1 right eye closed
+  float hearts = 0, sparkles = 0, stars = 0, tears = 0;
+};
+
 // Short expressive animations played while idle.
 enum class IdleAnim : uint8_t { None, LookAround, Curious, Wiggle, Yawn, Peek,
                                 Nod, Shake, Wink, Laugh, Dizzy, Shy, Pop, EyeRoll, Rainbow, Glitch, Cry, Starry };
@@ -48,6 +60,7 @@ class Eyes {
   void update(uint32_t now);
   // Draws the face centred on (cx, cy) into `s` (does not clear it).
   void draw(TFT_eSprite &s, int cx, int cy, float scale);
+  EyeExpr expr() const;
 
  private:
   struct Shape {

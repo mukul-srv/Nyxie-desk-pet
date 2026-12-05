@@ -12,6 +12,61 @@ pub fn current_base() -> Option<String> {
     (!b.is_empty()).then_some(b)
 }
 
+/// Raw link to the robot's TCP port 81: [type u8][len u32 LE][bytes] -> 'K' / 'E'.
+/// Big payloads (media frames 'J', album art 'A') go here: the robot's HTTP server crashed
+/// reading large bodies (album art JSON took it down, and the retry put it in a boot loop).
+struct RawLink {
+    sock: Option<std::net::TcpStream>,
+    host: String,
+    retry_at: Option<Instant>, // backing off until then after a failure
+}
+
+static RAW: std::sync::Mutex<RawLink> = std::sync::Mutex::new(RawLink { sock: None, host: String::new(), retry_at: None });
+
+/// Ok(true) = robot took it, Ok(false) = robot refused it, Err = link down (try again later).
+pub fn send_raw(kind: u8, data: &[u8]) -> Result<bool, String> {
+    use std::io::{Read, Write};
+    let base = current_base().ok_or("robot not found")?;
+    let host = base.trim_start_matches("http://").trim_end_matches('/').split(':').next().unwrap_or("").to_string();
+    let mut l = RAW.lock().map_err(|_| "link busy")?;
+    if l.host != host {
+        l.sock = None;
+        l.host = host.clone();
+    }
+    if l.sock.is_none() {
+        if l.retry_at.is_some_and(|t| Instant::now() < t) {
+            return Err("link backing off".into());
+        }
+        let addr = format!("{host}:81").parse::<std::net::SocketAddr>().map_err(|e| e.to_string())?;
+        match std::net::TcpStream::connect_timeout(&addr, Duration::from_secs(2)) {
+            Ok(s) => {
+                let _ = s.set_nodelay(true);
+                let _ = s.set_read_timeout(Some(Duration::from_secs(4)));
+                let _ = s.set_write_timeout(Some(Duration::from_secs(4)));
+                l.sock = Some(s);
+            }
+            Err(e) => {
+                l.retry_at = Some(Instant::now() + Duration::from_secs(10));
+                return Err(format!("link connect: {e}"));
+            }
+        }
+    }
+    let mut msg = Vec::with_capacity(data.len() + 5);
+    msg.push(kind);
+    msg.extend_from_slice(&(data.len() as u32).to_le_bytes());
+    msg.extend_from_slice(data);
+    let mut ack = [0u8; 1];
+    let sock = l.sock.as_mut().unwrap();
+    match sock.write_all(&msg).and_then(|_| sock.read_exact(&mut ack)) {
+        Ok(()) => Ok(ack[0] == b'K'),
+        Err(e) => {
+            l.sock = None;
+            l.retry_at = Some(Instant::now() + Duration::from_secs(2));
+            Err(format!("link: {e}"))
+        }
+    }
+}
+
 /// Windows switches the Mobile Hotspot off when nothing is connected for a
 /// while; the robot can't come back without it. Turn it on again (at most
 /// once a minute, in the background).
@@ -166,8 +221,9 @@ impl Device {
         v["view"].as_str().map(str::to_string)
     }
 
-    pub fn send_art(&self, b64: &str) -> bool {
-        self.post("/api/art", &json!({ "data": b64 })).is_ok_and(|v| v["ok"] == true)
+    /// Album art over the raw link (never HTTP: a big JSON body crashed the robot).
+    pub fn send_art(&self, raw: &[u8]) -> bool {
+        send_raw(b'A', raw).unwrap_or(false)
     }
 
     pub fn send_claude(&self, state: &str, project: &str) -> bool {

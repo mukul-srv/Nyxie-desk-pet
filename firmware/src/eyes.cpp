@@ -656,6 +656,8 @@ void Eyes::draw(TFT_eSprite &s, int cx, int cy, float scale) {
     l.yOff += mods_.dyL;
     r.yOff += mods_.dyR;
 
+    // Themed features follow the eyes' bounce (laugh / nod), not just their resting spot.
+    geo_.y = eyeY + (l.yOff * lScale + r.yOff * rScale) / 2;
     drawEye(s, lCx, eyeY, l, lScale, true, col);
     drawEye(s, rCx, eyeY, r, rScale, false, col);
 
@@ -679,4 +681,20 @@ void Eyes::draw(TFT_eSprite &s, int cx, int cy, float scale) {
     drawTears(s, rCx, eyeY, scale);
   }
   if (curZzz_ > 0.3f) drawZzz(s, rCx + static_cast<int>(40 * scale), eyeY - static_cast<int>(40 * scale));
+}
+
+EyeExpr Eyes::expr() const {
+  EyeExpr e;
+  e.dy = (mods_.dyL + mods_.dyR) / 2 + (curL_.yOff + curR_.yOff) / 2;
+  e.happy = min(1.0f, max(curL_.happy, curR_.happy) + mods_.happy);
+  e.scale = mods_.scale;
+  e.lookX = lookX_;
+  e.lookY = lookY_;
+  e.lid = min(0.95f, max(curL_.lid, curR_.lid) + mods_.lid);
+  e.wink = mods_.winkR;
+  e.hearts = curHearts_;
+  e.sparkles = curSparkles_;
+  e.stars = mods_.stars;
+  e.tears = mods_.tears;
+  return e;
 }

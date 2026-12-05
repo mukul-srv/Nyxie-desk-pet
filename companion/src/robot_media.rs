@@ -8,6 +8,7 @@
 //!   GET    /api/media                  list + what's playing
 //!   POST   /api/media/upload?name=x    raw file bytes -> import + play
 //!   POST   /api/media/play {"id"}      POST /api/media/stop     DELETE /api/media/<id>
+//!   POST   /api/media/rotate {"id"}    turn 90Â° clockwise (re-renders, replays if showing)
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -20,7 +21,8 @@ use tiny_http::{Header, Method, Request, Response};
 
 const FPS: u32 = 8;
 const MAX_SECS: u32 = 60;
-const MAX_FRAME: u64 = 10_500; // robot buffer is 11-24 KB, whatever its fragmented heap allows
+const MAX_FRAME: u64 = 10_500; // video frames: small enough to stream at 8 fps over the robot's WiFi
+const MAX_STILL: u64 = 40_000; // stills are sent once: robot keeps up to 48 KB (in its idle face sprite)
 const MAX_UPLOAD: u64 = 200 * 1024 * 1024;
 
 static GEN: AtomicU64 = AtomicU64::new(0);
@@ -67,21 +69,76 @@ fn ffmpeg(args: &[&str]) -> Result<(), String> {
     }
 }
 
-fn convert(folder: &Path, src: &Path, still: bool, q: u32) -> Result<usize, String> {
+fn convert(folder: &Path, src: &Path, still: bool, q: u32, rot: u32) -> Result<usize, String> {
     for f in frames(&folder.file_name().unwrap().to_string_lossy()) {
         let _ = std::fs::remove_file(f);
     }
-    let fit = "scale=320:240:force_original_aspect_ratio=decrease,pad=320:240:(ow-iw)/2:(oh-ih)/2:black";
+    // Rotation (clockwise, user's Rotate button) before fitting to the 320x240 screen.
+    let turn = match rot % 360 {
+        90 => "transpose=1,",
+        180 => "transpose=1,transpose=1,",
+        270 => "transpose=2,",
+        _ => "",
+    };
+    let fit = format!("{turn}scale=320:240:force_original_aspect_ratio=decrease,pad=320:240:(ow-iw)/2:(oh-ih)/2:black");
+    let fit = fit.as_str();
     let out = folder.join("f%04d.jpg");
     let (src, out, qs) = (src.to_string_lossy().to_string(), out.to_string_lossy().to_string(), q.to_string());
     if still {
-        ffmpeg(&["-i", &src, "-vf", fit, "-frames:v", "1", "-q:v", &qs, &out])?;
+        ffmpeg(&["-i", &src, "-vf", fit, "-frames:v", "1", "-q:v", &qs, &out])?; // 4:2:0 (robot decoder's MCU strip is 16 rows)
     } else {
         let vf = format!("fps={FPS},{fit}");
         let t = MAX_SECS.to_string();
         ffmpeg(&["-i", &src, "-t", &t, "-vf", &vf, "-an", "-q:v", &qs, &out])?;
     }
     Ok(frames(&folder.file_name().unwrap().to_string_lossy()).len())
+}
+
+/// Makes the robot frames for `id` at rotation `rot`, at the best JPEG quality that fits the
+/// robot's buffer. Returns the frame count.
+fn render(id: &str, src: &Path, still: bool, rot: u32) -> Result<usize, String> {
+    let folder = dir().join(id);
+    let mut n = 0;
+    let (cap, qs): (u64, &[u32]) = if still { (MAX_STILL, &[2, 3, 5, 9, 14, 20, 31]) } else { (MAX_FRAME, &[5, 9, 14, 20, 28, 31]) };
+    for &q in qs {
+        n = convert(&folder, src, still, q, rot)?;
+        let too_big = frames(id).iter().any(|f| std::fs::metadata(f).map(|m| m.len() > cap).unwrap_or(true));
+        if !too_big {
+            break;
+        }
+    }
+    Ok(n)
+}
+
+/// Turns `id` 90Â° clockwise (re-renders its frames from the original) and replays it if it
+/// was on the robot.
+pub fn rotate(id: &str) -> Result<(), String> {
+    if id.is_empty() || id.contains(['/', '\\', '.']) {
+        return Err("no such media".into());
+    }
+    let folder = dir().join(id);
+    let mut meta: Value = std::fs::read_to_string(folder.join("meta.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).ok_or("no such media")?;
+    let src = std::fs::read_dir(&folder)
+        .map_err(|e| e.to_string())?
+        .flatten()
+        .map(|e| e.path())
+        .find(|p| p.file_stem().is_some_and(|s| s == "src"))
+        .ok_or("original file is gone")?;
+    let still = meta["fps"].as_u64().unwrap_or(0) == 0;
+    let rot = (meta["rot"].as_u64().unwrap_or(0) as u32 + 90) % 360;
+    let was_playing = playing().as_deref() == Some(id);
+    if was_playing {
+        stop_stream(); // don't stream frames while they're being rewritten
+    }
+    let n = render(id, &src, still, rot)?;
+    meta["rot"] = json!(rot);
+    meta["frames"] = json!(n);
+    std::fs::write(folder.join("meta.json"), meta.to_string()).map_err(|e| e.to_string())?;
+    crate::log(&format!("media: rotated {id} to {rot} deg"));
+    if was_playing {
+        play(id)?;
+    }
+    Ok(())
 }
 
 /// Saves an upload and turns it into robot frames. Returns its id.
@@ -102,20 +159,12 @@ pub fn import(name: &str, bytes: &[u8]) -> Result<String, String> {
     std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
     let src = folder.join(format!("src.{}", if ext.is_empty() { "bin" } else { &ext }));
     std::fs::write(&src, bytes).map_err(|e| e.to_string())?;
-    // Find a JPEG quality where every frame fits the robot's buffer.
-    let mut n = 0;
-    for q in [5, 9, 14, 20, 28, 31] {
-        n = convert(&folder, &src, still, q)?;
-        let too_big = frames(&id).iter().any(|f| std::fs::metadata(f).map(|m| m.len() > MAX_FRAME).unwrap_or(true));
-        if !too_big {
-            break;
-        }
-    }
+    let n = render(&id, &src, still, 0)?;
     if n == 0 {
         let _ = std::fs::remove_dir_all(&folder);
         return Err("couldn't read that file".into());
     }
-    let meta = json!({ "id": id, "name": name, "kind": kind, "frames": n, "fps": if still { 0 } else { FPS }, "added": added });
+    let meta = json!({ "id": id, "name": name, "kind": kind, "frames": n, "fps": if still { 0 } else { FPS }, "added": added, "rot": 0 });
     std::fs::write(folder.join("meta.json"), meta.to_string()).map_err(|e| e.to_string())?;
     crate::log(&format!("media: imported {name} -> {id} ({n} frames)"));
     Ok(id)
@@ -173,7 +222,13 @@ pub fn play(id: &str) -> Result<(), String> {
                     std::thread::sleep(Duration::from_secs(2));
                     continue;
                 };
-                match send_frame(&agent, &base, jpg) {
+                // Raw port-81 link (crash-free, faster); HTTP multipart only if it's down.
+                let sent = match crate::device::send_raw(b'J', jpg) {
+                    Ok(true) => Ok(()),
+                    Ok(false) => Err("robot couldn't show the frame".to_string()),
+                    Err(_) => send_frame(&agent, &base, jpg), // old firmware / stream down: HTTP
+                };
+                match sent {
                     Ok(()) => {
                         fails = 0;
                         shown += 1;
@@ -265,6 +320,15 @@ pub fn handle(mut req: Request) {
             let _ = req.as_reader().take(1 << 16).read_to_string(&mut s);
             let id = serde_json::from_str::<Value>(&s).ok().and_then(|b| b["id"].as_str().map(String::from)).unwrap_or_default();
             match play(&id) {
+                Ok(()) => state(),
+                Err(e) => json!({ "ok": false, "err": e }),
+            }
+        }
+        (Method::Post, "/api/media/rotate") => {
+            let mut s = String::new();
+            let _ = req.as_reader().take(1 << 16).read_to_string(&mut s);
+            let id = serde_json::from_str::<Value>(&s).ok().and_then(|b| b["id"].as_str().map(String::from)).unwrap_or_default();
+            match rotate(&id) {
                 Ok(()) => state(),
                 Err(e) => json!({ "ok": false, "err": e }),
             }

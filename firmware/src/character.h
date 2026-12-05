@@ -21,6 +21,10 @@ struct CharAnim {
   float mouth;   // 0..1 mouth open now
   float talk;    // 0..1 talking amount
   float joy;     // 0..1 happy / excited
+  // From the eyes' idle animations (EyeExpr), so character faces react like the eyes do.
+  float happy;     // squint-smile eyes (members left out of {...} are 0)
+  float wink;      // right eye closed
+  float hearts, sparkles, stars, tears;
 };
 
 void drawCharacter(TFT_eSprite &s, Character c, int cx, int cy, float k, const CharAnim &a);
@@ -36,7 +40,7 @@ float themedEyeScale(Character c);
 class CharFace {
  public:
   void setTalking(bool on) { talkOn_ = on; }
-  void draw(TFT_eSprite &s, Character c, int cx, int cy, float k, Mood mood, uint32_t now);
+  void draw(TFT_eSprite &s, Character c, int cx, int cy, float k, Mood mood, uint32_t now, const EyeExpr &ex);
   // Animation state only (blink/talk/joy) for themed accessories.
   CharAnim anim(Mood mood, uint32_t now);
 

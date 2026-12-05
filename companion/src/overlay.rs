@@ -51,6 +51,12 @@ fn enable_dark_menus(hwnd: HWND) {
     }
 }
 
+/// Dialogue picked from the menu (1-based, 0 = next in turn), drained by the main loop.
+static DIALOGUE_PICK: Mutex<Option<usize>> = Mutex::new(None);
+pub fn take_dialogue_pick() -> Option<usize> {
+    DIALOGUE_PICK.lock().ok()?.take()
+}
+
 /// Face style picked from the menu (character / themed / classic), drained by the main loop.
 static FACE_PICK: Mutex<Option<String>> = Mutex::new(None);
 pub fn take_face_pick() -> Option<String> {
@@ -695,6 +701,7 @@ struct Pet {
     prefs: Prefs,
     face: Face,
     face_style: String,
+    persona: String,
     text: Option<Text>,
     t0: Instant,
 
@@ -962,6 +969,8 @@ impl Pet {
         const FACE0: usize = 200; // + index into FACES
         const EYE0: usize = 210; // + index into EYE_THEMES
         const ANIM0: usize = 230; // + index into ROBOT_ANIMS
+        const DLG_NEXT: usize = 260;
+        const DLG0: usize = 261; // + index into the persona's dialogues (up to 30)
         const VOICES: [(&str, &str); 8] = [
             ("Onyx - deep, commanding", "am_onyx"),
             ("Fenrir - bold", "am_fenrir"),
@@ -1024,6 +1033,15 @@ impl Pet {
             }
             AppendMenuW(vmenu, MF_SEPARATOR, 0, std::ptr::null());
             AppendMenuW(vmenu, MF_STRING, STYLE, wide("Toggle commanding effect").as_ptr());
+            // Dialogues: the character's signature lines, said on demand.
+            let titles = crate::prime::dialogue_titles(&self.persona);
+            let dmenu = CreatePopupMenu();
+            AppendMenuW(dmenu, MF_STRING, DLG_NEXT, wide("Next dialogue").as_ptr());
+            AppendMenuW(dmenu, MF_SEPARATOR, 0, std::ptr::null());
+            for (i, t) in titles.iter().take(30).enumerate() {
+                AppendMenuW(dmenu, MF_STRING, DLG0 + i, wide(&format!("{}. {t}", i + 1)).as_ptr());
+            }
+            AppendMenuW(m, MF_STRING | MF_POPUP, dmenu as usize, wide("Say a dialogue").as_ptr());
             AppendMenuW(m, MF_STRING, TALK, wide("Talk to Bell").as_ptr());
             AppendMenuW(m, MF_STRING | if wake_on { MF_CHECKED } else { 0 }, WAKE, wide("Listen for 'Hey Bell'").as_ptr());
             AppendMenuW(m, MF_STRING | if crate::voice::muted() { MF_CHECKED } else { 0 }, MUTE, wide("Mute Bell's voice").as_ptr());
@@ -1076,6 +1094,16 @@ impl Pet {
                     }
                 }
                 MUTE => crate::voice::set_muted(!crate::voice::muted()),
+                DLG_NEXT => {
+                    if let Ok(mut p) = DIALOGUE_PICK.lock() {
+                        *p = Some(0);
+                    }
+                }
+                c if (DLG0..DLG0 + titles.len().min(30)).contains(&c) => {
+                    if let Ok(mut p) = DIALOGUE_PICK.lock() {
+                        *p = Some(c - DLG0 + 1);
+                    }
+                }
                 STYLE => {
                     let cur = crate::voice::status()["style"].as_str().unwrap_or("commanding").to_string();
                     let next = if cur == "commanding" { "natural" } else { "commanding" };
@@ -1306,6 +1334,7 @@ impl Pet {
             let (persona, style) = feed.lock().map(|f| (f.persona.clone(), f.face_style.clone())).unwrap_or_default();
             let ch = crate::chars::Character::from_persona(&persona);
             self.face_style = style.clone();
+            self.persona = persona.clone();
             // character = full portrait, themed = original eyes + features, classic = vanilla eyes
             self.face.set_character(if style == "character" || style.is_empty() { ch } else { None });
             self.face.set_themed(if style == "themed" { ch } else { None });
@@ -1522,6 +1551,7 @@ fn run(feed: Arc<Mutex<Feed>>) -> Result<(), String> {
             prefs: prefs.clone(),
             face,
             face_style: String::new(),
+            persona: String::new(),
             text: Text::load(),
             t0: Instant::now(),
             scale: 1.0,
