@@ -35,6 +35,12 @@ Say **“Nyxie, open WhatsApp and text Arpit hi”** or **“send a message to A
 
 She opens the draft and waits. Check the name at the top of the chat, then say **“send it”** or **“cancel”**.
 
+## Teach Nyxie
+
+If Nyxie keeps writing a name, your city or “Nyxie” wrongly, teach her. In **Settings → Teach Nyxie**, write what you mean, press **Teach**, and say it each time she asks (three times). No wake word is needed, and nothing said during teaching runs as a command. The wake word microphone must be on.
+
+She saves each different way the recognizer wrote it in `heard.json` on this PC, and swaps it for your word in later voice requests. Typed chat is not changed. Learned forms of “Nyxie” are only swapped at the start of a request. Command words (such as “open” or “stop”) and very short sounds are never learned, and learned words cannot add a confirmation or a “tell Claude” request. Remove an entry from the same list. This does not train the speech model.
+
 ## Working inside apps
 
 She acts in the app you used last.
