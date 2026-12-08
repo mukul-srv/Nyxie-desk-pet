@@ -1033,6 +1033,18 @@ struct StartApp {
     id: String,
 }
 
+/// The last app names read, for callers that must not wait for PowerShell.
+static APP_NAMES: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// Never blocks on the catalog; an empty cache is filled in the background.
+pub fn cached_app_names() -> Vec<String> {
+    let names = APP_NAMES.lock().map(|names| names.clone()).unwrap_or_default();
+    if names.is_empty() {
+        std::thread::spawn(installed_app_names);
+    }
+    names
+}
+
 type Catalog = std::sync::MutexGuard<'static, Option<(Instant, Vec<StartApp>)>>;
 
 /// The Start Menu apps, cached for a minute.
@@ -1060,6 +1072,11 @@ fn start_apps() -> Result<Catalog, String> {
                     id: id.to_owned(),
                 })
             }).collect();
+        if let Ok(mut names) = APP_NAMES.lock() {
+            if !apps.is_empty() {
+                *names = apps.iter().map(|app| app.name.clone()).collect();
+            }
+        }
         // A failure is cached too, so it is not retried on every request.
         *guard = Some((Instant::now(), apps));
     }

@@ -49,6 +49,8 @@ pub struct Live {
     pub pending_profile: Option<crate::browser::Pending>,
     /// A "Teach Nyxie" word for the voice thread to listen for, until this Unix time.
     pub teach: Option<(String, u64)>,
+    /// How the last lesson went, shown in Settings.
+    pub teach_note: String,
     pub web_reference: Option<(String, String)>,
     pub pending_routine: Option<(crate::routines::Routine, u64)>,
     /// A recently captured notification; its voice prompt is armed until this Unix time.
@@ -256,6 +258,7 @@ fn state_json(sh: &Shared) -> Value {
             "voice_status": sh.live.voice_status,
             "voice_last_input": sh.live.voice_last_input,
             "voice_partial": sh.live.voice_partial,
+            "teach_note": sh.live.teach_note,
             "cached_replies": cached_replies,
             "learned_tool_phrases": learned_tool_phrases,
             "web_source": sh.live.web_reference.as_ref().map(|(title, url)| json!({"title":title,"url":url})),
@@ -561,6 +564,7 @@ fn handle(
                 }
                 let meant = crate::teach::check(body["meant"].as_str().unwrap_or(""), &crate::teach::learned())?;
                 sh.live.teach = Some((meant, unix_now() + 90));
+                sh.live.teach_note.clear();
             }
             (Method::Post, "/api/teach/forget") => {
                 changed = false;

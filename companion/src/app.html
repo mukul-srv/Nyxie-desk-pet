@@ -365,6 +365,7 @@ html.native ::-webkit-scrollbar-thumb:hover{background:var(--acc)}html.native ::
         <input id="teach-meant" aria-label="What you mean" placeholder="What you mean" required maxlength="60">
         <button type="submit">Teach</button>
       </form>
+      <p class="sub" id="teach-note" aria-live="polite"></p>
       <div id="learned-words" class="list" style="margin-top:10px"></div>
     </div>
     <div class="card c12"><h2>Saved replies and tool phrases</h2>
@@ -590,6 +591,7 @@ $("#clear-reply-cache").disabled=!(L.cached_replies||L.learned_tool_phrases);
 $("#nyxie-source").classList.toggle("hidden",!L.web_source);
 $("#nyxie-source").textContent=L.web_source?`Open source · ${L.web_source.title}`:"Open last source";
 $("#nyxie-routines").innerHTML=Object.values(S.routines||{}).map((item,i)=>`<div class="item"><div class="t"><b>${esc(item.name)}</b><span>${item.steps.length} step${item.steps.length===1?"":"s"}</span></div><button class="sm" data-routine="${i}" data-action="run">Run</button><button class="sm ghost" data-routine="${i}" data-action="forget">Forget</button></div>`).join("")||'<div class="sub">No routines saved yet.</div>';
+$("#teach-note").textContent=L.teach_note||"";
 $("#learned-words").innerHTML=Object.entries(S.learned_words||{}).map(([meant,heard],i)=>`<div class="item"><span class="grow">${esc(meant)} ← ${esc(heard.join(", "))}</span><button class="sm ghost" data-word-remove="${i}">Remove</button></div>`).join("")||'<div class="sub">No words learned yet.</div>';
 const appCorrections=Object.entries(P.app_name_corrections||{});
 $("#app-name-corrections").innerHTML=appCorrections.map(([name,app],i)=>`<div class="item"><span class="grow">${esc(name)} → ${esc(app)}</span><button class="sm ghost" data-app-name-remove="${i}">Forget</button></div>`).join("")||'<div class="sub">No app names learned yet.</div>';

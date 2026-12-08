@@ -24,6 +24,90 @@ const FILLER: &[&str] = &[
     "thanks", "you", "bye", "alright", "right", "oh", "ah",
 ];
 
+const FOLDERS: &[&str] = &["desktop", "documents", "downloads", "pictures", "music", "videos"];
+const BROWSER_NAMES: &[&str] = &["chrome", "google chrome", "brave", "brave browser", "edge", "microsoft edge"];
+
+/// Names a command could be aimed at. A learned spelling must never replace one.
+#[derive(Default)]
+pub struct Targets {
+    pub apps: Vec<String>,
+    pub profiles: Vec<String>,
+    pub contacts: Vec<String>,
+}
+
+impl Targets {
+    pub fn gather(shared: &crate::server::SharedRef, apps: Vec<String>) -> Self {
+        let mut contacts: Vec<String> = shared
+            .lock()
+            .map(|sh| sh.store.prefs.whatsapp_contacts.keys().cloned().collect())
+            .unwrap_or_default();
+        contacts.extend(crate::whatsapp::imported().into_keys());
+        let profiles = crate::browser::BROWSERS
+            .iter()
+            .filter_map(|browser| browser.profiles())
+            .flat_map(|profiles| profiles.names())
+            .collect();
+        Self { apps, profiles, contacts }
+    }
+
+    /// Why `variant` must stay as heard, when it names something other than `meant`.
+    fn protects(&self, variant: &str, meant: &str) -> Option<&'static str> {
+        let variant = normalize(variant).join(" ");
+        let same = |name: &str| normalize(name).join(" ") == variant;
+        let short = |name: &str| {
+            let parts = normalize(name);
+            matches!(parts.first().map(String::as_str), Some("google" | "microsoft" | "windows")) && parts[1..].join(" ") == variant
+        };
+        if crate::intent::exact_app_alias(&variant).is_some() || self.apps.iter().any(|app| same(app) || short(app)) {
+            return Some("an app's name");
+        }
+        if FOLDERS.contains(&variant.strip_suffix(" folder").unwrap_or(&variant)) {
+            return Some("a folder");
+        }
+        if BROWSER_NAMES.contains(&variant.as_str()) || self.profiles.iter().any(|profile| same(profile)) {
+            return Some("a browser or profile name");
+        }
+        let meant = normalize(meant);
+        let other_contact = self.contacts.iter().any(|contact| {
+            let name = normalize(contact);
+            let Some(first) = name.first() else { return false };
+            let heard_it = name.join(" ") == variant || *first == variant;
+            heard_it && meant != name && meant != std::slice::from_ref(first)
+        });
+        other_contact.then_some("another contact's name")
+    }
+
+    /// Drop stored spellings that have since become a target.
+    pub fn filter(&self, mut words: Words) -> Words {
+        for (meant, heard) in &mut words {
+            heard.retain(|variant| self.protects(variant, meant).is_none());
+        }
+        words.retain(|_, heard| !heard.is_empty());
+        words
+    }
+}
+
+/// What one lesson kept, and what it skipped and why.
+#[derive(Default, Debug)]
+pub struct Lesson {
+    pub kept: Vec<String>,
+    pub skipped: Vec<(String, &'static str)>,
+}
+
+impl Lesson {
+    pub fn note(&self, meant: &str) -> String {
+        let mut note = if self.kept.is_empty() {
+            "Nothing new to learn from that.".to_string()
+        } else {
+            format!("Learned. “{}” now means {meant}.", self.kept.join("”, “"))
+        };
+        for (variant, why) in &self.skipped {
+            note.push_str(&format!(" Skipped “{variant}”: {why}."));
+        }
+        note
+    }
+}
+
 /// Whether this alone would answer one of Nyxie's questions.
 fn answers(text: &str) -> bool {
     crate::ai::affirm_notification_prompt(text) || crate::guess::reply(text) != crate::guess::Reply::Other
@@ -116,34 +200,44 @@ pub fn check(meant: &str, words: &Words) -> Result<String, &'static str> {
     Ok(if meant.eq_ignore_ascii_case(WAKE_NAME) { WAKE_NAME.into() } else { meant.into() })
 }
 
-/// Store the safe, distinct variants of `heard`; returns the ones kept.
-fn add(words: &mut Words, meant: &str, heard: &[String]) -> Result<Vec<String>, &'static str> {
+/// Store the safe, distinct variants of `heard`.
+fn add_checked(words: &mut Words, meant: &str, heard: &[String], targets: &Targets) -> Result<Lesson, &'static str> {
     let meant = check(meant, words)?;
     let target = normalize(&meant);
-    let mut kept = Vec::new();
+    let mut lesson = Lesson::default();
     for variant in heard {
         let parts = normalize(variant);
-        let variant = parts.join(" ");
-        let length = variant.chars().count();
         if parts.is_empty() {
             continue;
         }
-        let unsafe_variant = (length < 3 && meant != WAKE_NAME)
-            || length > MAX_CHARS
-            // A whole sentence is chatter, not the word.
-            || parts.len() > target.len() + 3
-            || parts == target
-            || COMMAND_WORDS.contains(&parts[0].as_str())
-            || parts.iter().all(|part| FILLER.contains(&part.as_str()))
-            || answers(&variant)
-            || is_command(&variant)
-            || approvals(&variant).iter().any(|&count| count > 0);
-        if !unsafe_variant && !kept.contains(&variant) {
-            kept.push(variant);
+        let variant = parts.join(" ");
+        let length = variant.chars().count();
+        let why = if parts == target {
+            Some("already heard right")
+        } else if length < 3 && meant != WAKE_NAME {
+            Some("too short")
+        // A whole sentence is chatter, not the word.
+        } else if length > MAX_CHARS || parts.len() > target.len() + 3 {
+            Some("too long")
+        } else if answers(&variant) {
+            Some("it answers a question")
+        } else if parts.iter().all(|part| FILLER.contains(&part.as_str())) {
+            Some("everyday talk")
+        } else if COMMAND_WORDS.contains(&parts[0].as_str()) || is_command(&variant) || approvals(&variant).iter().any(|&count| count > 0) {
+            Some("a command")
+        } else {
+            targets.protects(&variant, &meant)
+        };
+        let seen = lesson.kept.contains(&variant) || lesson.skipped.iter().any(|(other, _)| *other == variant);
+        match why {
+            _ if seen => {}
+            Some(why) => lesson.skipped.push((variant, why)),
+            None => lesson.kept.push(variant),
         }
     }
+    let kept = lesson.kept.clone();
     if kept.is_empty() {
-        return Ok(kept);
+        return Ok(lesson);
     }
     let old = words.keys().find(|key| key.to_lowercase() == meant.to_lowercase()).cloned();
     let mut variants = old.and_then(|key| words.remove(&key)).unwrap_or_default();
@@ -156,20 +250,25 @@ fn add(words: &mut Words, meant: &str, heard: &[String]) -> Result<Vec<String>, 
     variants.extend(kept.iter().cloned());
     variants.drain(..variants.len().saturating_sub(MAX_VARIANTS));
     words.insert(meant, variants);
-    Ok(kept)
+    Ok(lesson)
 }
 
-pub fn remember(meant: &str, heard: &[String]) -> Result<Vec<String>, &'static str> {
-    remember_in(&path(), meant, heard)
+#[cfg(test)]
+fn add(words: &mut Words, meant: &str, heard: &[String]) -> Result<Vec<String>, &'static str> {
+    add_checked(words, meant, heard, &Targets::default()).map(|lesson| lesson.kept)
 }
 
-fn remember_in(path: &Path, meant: &str, heard: &[String]) -> Result<Vec<String>, &'static str> {
+pub fn remember(meant: &str, heard: &[String], targets: &Targets) -> Result<Lesson, &'static str> {
+    remember_in(&path(), meant, heard, targets)
+}
+
+fn remember_in(path: &Path, meant: &str, heard: &[String], targets: &Targets) -> Result<Lesson, &'static str> {
     let mut words = load(path)?;
-    let kept = add(&mut words, meant, heard)?;
-    if !kept.is_empty() {
+    let lesson = add_checked(&mut words, meant, heard, targets)?;
+    if !lesson.kept.is_empty() {
         save(path, &words)?;
     }
-    Ok(kept)
+    Ok(lesson)
 }
 
 pub fn forget(meant: &str) -> Result<(), &'static str> {
@@ -330,12 +429,34 @@ mod tests {
     #[test]
     fn writes_whole_files_and_leaves_a_damaged_one() {
         let path = std::env::temp_dir().join(format!("nyxie-teach-test-{}.json", std::process::id()));
-        assert_eq!(remember_in(&path, "Testname", &heard(&["testnim"])).unwrap(), ["testnim"]);
+        assert_eq!(remember_in(&path, "Testname", &heard(&["testnim"]), &Targets::default()).unwrap().kept, ["testnim"]);
         assert_eq!(load(&path).unwrap()["Testname"], ["testnim"]);
         assert!(!path.with_extension("tmp").exists());
         std::fs::write(&path, "{not json").unwrap();
-        assert!(remember_in(&path, "Testname", &heard(&["testnum"])).is_err());
+        assert!(remember_in(&path, "Testname", &heard(&["testnum"]), &Targets::default()).is_err());
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "{not json");
         std::fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
+    fn never_replaces_a_command_target() {
+        let targets = Targets {
+            apps: vec!["Google Sketchpad".into(), "Widget Maker".into()],
+            profiles: vec!["Greenhouse".into()],
+            contacts: vec!["testone alpha".into(), "testtwo beta".into()],
+        };
+        let mut words = Words::new();
+        let named = ["notepad", "chrome", "calculator", "sketchpad", "Widget Maker", "downloads", "music folder",
+            "brave", "greenhouse", "testtwo", "testtwo beta", "testone alpha"];
+        let lesson = add_checked(&mut words, "Testname", &heard(&named), &targets).unwrap();
+        assert!(lesson.kept.is_empty(), "{lesson:?}");
+        assert!(lesson.note("Testname").contains("Skipped “testtwo”: another contact's name."));
+        // The meant contact's own first name is fine.
+        assert_eq!(add_checked(&mut words, "Testone Alpha", &heard(&["testone"]), &targets).unwrap().kept, ["testone"]);
+        // Stored before the app or contact existed: ignored when applied.
+        words.insert("Testname".into(), vec!["widget maker".into(), "testtwo".into(), "tesnim".into()]);
+        let usable = targets.filter(words);
+        assert_eq!(apply("open widget maker", &usable), "open widget maker");
+        assert_eq!(apply("text testtwo hi tesnim", &usable), "text testtwo hi Testname");
     }
 }

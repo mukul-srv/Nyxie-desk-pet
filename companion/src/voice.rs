@@ -474,6 +474,9 @@ fn run_wake_listener(
     let mut speech = SpeechSession::default();
     let mut last_conversation = Instant::now();
     let mut offered_notification = None;
+    if !crate::teach::learned().is_empty() {
+        crate::desktop::cached_app_names(); // warm it before the first request
+    }
     let (audio_stream, rx, input_rate, device_name) = input_audio()?;
     crate::log(&format!("voice: microphone stream opened ({device_name})"));
     let resampler = make_resampler(input_rate)?;
@@ -706,17 +709,21 @@ fn teach(
         };
         heard.push(transcript);
     }
+    // Teaching may wait for the app list; later requests only use the cache.
+    let targets = crate::teach::Targets::gather(shared, crate::desktop::installed_app_names());
     // The server edits the same file while holding this lock.
     let result = {
         let _guard = shared.lock();
-        crate::teach::remember(meant, &heard)
+        crate::teach::remember(meant, &heard, &targets)
     };
     let reply = match result {
         _ if heard.is_empty() => "I didn't hear it, so I learned nothing.".into(),
-        Ok(kept) if kept.is_empty() => "Nothing new to learn from that.".into(),
-        Ok(kept) => format!("Learned. “{}” now means {meant}.", kept.join("”, “")),
+        Ok(lesson) => lesson.note(meant),
         Err(error) => error.to_string(),
     };
+    if let Ok(mut sh) = shared.lock() {
+        sh.live.teach_note.clone_from(&reply);
+    }
     set_status(shared, "wake_listening");
     say(reply.clone(), &reply, speech.tts.as_ref());
 }
@@ -775,7 +782,11 @@ fn converse(
         if transcript.is_empty() {
             return heard_request;
         }
-        let transcript = crate::teach::apply(&transcript, &crate::teach::learned());
+        let mut learned = crate::teach::learned();
+        if !learned.is_empty() {
+            learned = crate::teach::Targets::gather(shared, crate::desktop::cached_app_names()).filter(learned);
+        }
+        let transcript = crate::teach::apply(&transcript, &learned);
         // Right after the wake word, its tail is often transcribed as words.
         let transcript = if prompt { after_wake_echo(&transcript).to_string() } else { transcript };
         if transcript.is_empty() || is_wake_name(&transcript) {

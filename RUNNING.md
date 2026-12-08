@@ -47,7 +47,7 @@ If a spoken request is not a command but clearly has one inside it, Nyxie asks f
 
 If Nyxie keeps writing a name, your city or “Nyxie” wrongly, teach her. In **Settings → Teach Nyxie**, write what you mean, press **Teach**, and say it each time she asks (three times). No wake word is needed, and nothing said during teaching runs as a command. The wake word microphone must be on.
 
-She saves each different way the recognizer wrote it in `heard.json` on this PC, and swaps it for your word in later voice requests. Typed chat is not changed. Learned forms of “Nyxie” are only swapped at the start of a request. Command words (such as “open” or “stop”) and very short sounds are never learned, and learned words cannot add a confirmation or a “tell Claude” request. Remove an entry from the same list. This does not train the speech model.
+She saves each different way the recognizer wrote it in `heard.json` on this PC, and swaps it for your word in later voice requests. Typed chat is not changed. Learned forms of “Nyxie” are only swapped at the start of a request. Command words (such as “open” or “stop”), very short sounds, and names of apps, folders, browser profiles and other contacts are never learned (Settings says why one was skipped), and learned words cannot add a confirmation or a “tell Claude” request. Remove an entry from the same list. This does not train the speech model.
 
 ## Working inside apps
 
