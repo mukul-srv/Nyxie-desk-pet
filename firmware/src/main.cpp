@@ -431,12 +431,14 @@ static bool readExact(uint8_t *dst, size_t len) {
 }
 
 static void pollFrameStream() {
-  if (!g_frameCli || !g_frameCli.connected()) {
-    WiFiClient c = g_frameSrv.available();
-    if (!c) return;
+  // A newer client wins: a laptop that slept can leave a dead socket "connected".
+  WiFiClient c = g_frameSrv.available();
+  if (c) {
+    g_frameCli.stop();
     g_frameCli = c;
     g_frameCli.setNoDelay(true);
   }
+  if (!g_frameCli || !g_frameCli.connected()) return;
   if (g_frameCli.available() < 5) return;
   uint8_t hdr[5];
   if (!readExact(hdr, 5)) return g_frameCli.stop();
