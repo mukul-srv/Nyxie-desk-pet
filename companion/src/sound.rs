@@ -1,88 +1,115 @@
-//! Laptop-side sounds: tiny synthesized chimes (no audio files) played with
-//! PlaySound, plus optional spoken lines through the Windows voice.
+//! Nyxie's local expression sounds, synthesized without recordings or TTS.
 
-use std::collections::HashMap;
 use std::f32::consts::PI;
 use std::sync::OnceLock;
 
-use windows_sys::Win32::Media::Audio::{PlaySoundW, SND_ASYNC, SND_FILENAME, SND_MEMORY, SND_NODEFAULT, SND_SYNC};
+use windows_sys::Win32::Media::Audio::{PlaySoundW, SND_ASYNC, SND_MEMORY, SND_NODEFAULT};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[repr(usize)]
 pub enum Sound {
-    Blip,       // pet says something
-    Chime,      // task done
-    Bell,       // reminder
-    ClaudeWait, // Claude needs you
-    ClaudeDone, // Claude finished
-    Buzz,       // focus-mode warning
-    Start,      // focus / pomodoro start
-    Break,      // break time
+    Meow,
+    Purr,
+    Hiss,
+    Trill,
+    Mrrp,
+    Chirp,
+    Yawn,
+    Grumble,
+}
+
+/// Pick a cat sound that fits Nyxie's current expression.
+pub fn for_mood(mood: &str) -> Sound {
+    match mood {
+        "angry" => Sound::Hiss,
+        "sus" => Sound::Grumble,
+        "sleepy" => Sound::Yawn,
+        "happy" | "sad" | "love" => Sound::Purr,
+        "curious" | "surprised" => Sound::Mrrp,
+        "excited" => Sound::Chirp,
+        "focus" => Sound::Trill,
+        _ => Sound::Meow,
+    }
+}
+
+pub fn reply_mood(text: &str) -> &'static str {
+    let reply = text.trim_start().to_ascii_lowercase();
+    if reply.starts_with("i couldn't") || reply.starts_with("i stopped")
+        || reply.starts_with("nyah, i couldn't")
+    {
+        "sus"
+    } else if reply.starts_with("finished ") || reply.starts_with("done,") {
+        "excited"
+    } else if reply.contains('?') {
+        "curious"
+    } else {
+        "happy"
+    }
 }
 
 const RATE: u32 = 22_050;
 
-/// (frequency Hz, start s, length s, volume 0..1, bell-like?)
-type Note = (f32, f32, f32, f32, bool);
-
-fn notes(s: Sound) -> Vec<Note> {
-    match s {
-        Sound::Blip => vec![(880.0, 0.0, 0.07, 0.25, false), (1318.5, 0.06, 0.09, 0.22, false)],
-        Sound::Chime => vec![
-            (1046.5, 0.00, 0.35, 0.30, true),
-            (1318.5, 0.09, 0.35, 0.30, true),
-            (1568.0, 0.18, 0.35, 0.30, true),
-            (2093.0, 0.27, 0.60, 0.28, true),
-        ],
-        Sound::Bell => vec![
-            (1046.5, 0.0, 0.9, 0.32, true),
-            (1568.0, 0.0, 0.9, 0.18, true),
-            (1046.5, 0.45, 0.9, 0.28, true),
-            (1568.0, 0.45, 0.9, 0.15, true),
-        ],
-        Sound::ClaudeWait => vec![(659.3, 0.0, 0.16, 0.30, true), (987.8, 0.15, 0.30, 0.30, true)],
-        Sound::ClaudeDone => vec![
-            (784.0, 0.0, 0.18, 0.28, true),
-            (1046.5, 0.12, 0.22, 0.28, true),
-            (1318.5, 0.24, 0.45, 0.26, true),
-        ],
-        Sound::Buzz => vec![(196.0, 0.0, 0.12, 0.35, false), (196.0, 0.18, 0.12, 0.35, false)],
-        Sound::Start => vec![
-            (523.3, 0.0, 0.14, 0.26, true),
-            (784.0, 0.10, 0.14, 0.26, true),
-            (1046.5, 0.20, 0.40, 0.26, true),
-        ],
-        Sound::Break => vec![
-            (1046.5, 0.0, 0.25, 0.24, true),
-            (784.0, 0.16, 0.25, 0.24, true),
-            (659.3, 0.32, 0.55, 0.24, true),
-        ],
-    }
-}
-
-fn render(s: Sound) -> Vec<u8> {
-    let ns = notes(s);
-    let total = ns.iter().map(|n| n.1 + n.2).fold(0.0f32, f32::max) + 0.05;
-    let len = (total * RATE as f32) as usize;
-    let mut buf = vec![0f32; len];
-    for (f, start, dur, vol, bell) in ns {
-        let s0 = (start * RATE as f32) as usize;
-        let n = (dur * RATE as f32) as usize;
-        for i in 0..n {
-            let t = i as f32 / RATE as f32;
-            let attack = (t / 0.005).min(1.0);
-            let env = if bell { (-t * 6.0 / dur).exp() } else { 1.0 - (t / dur) } * attack;
-            let mut v = (2.0 * PI * f * t).sin();
-            if bell {
-                v += 0.25 * (2.0 * PI * f * 2.0 * t).sin(); // overtone for a glassy chime
-            } else if f < 300.0 {
-                v = v.signum() * 0.6 + v * 0.4; // buzzier
+fn render(sound: Sound) -> Vec<u8> {
+    let duration = match sound {
+        Sound::Meow => 0.62,
+        Sound::Purr => 1.10,
+        Sound::Hiss => 0.48,
+        Sound::Trill => 0.32,
+        Sound::Mrrp => 0.25,
+        Sound::Chirp => 0.42,
+        Sound::Yawn => 0.77,
+        Sound::Grumble => 0.49,
+    };
+    let len = (duration * RATE as f32) as usize;
+    let mut samples = Vec::with_capacity(len);
+    let mut phase = 0.0f32;
+    let mut noise = 0.0f32;
+    let mut rng = 0xA341_316Cu32;
+    for i in 0..len {
+        let t = i as f32 / RATE as f32;
+        let attack = (t / 0.025).clamp(0.0, 1.0);
+        let release = ((duration - t) / 0.12).clamp(0.0, 1.0);
+        let env = attack * release;
+        let sample = match sound {
+            Sound::Meow | Sound::Trill | Sound::Mrrp | Sound::Chirp | Sound::Yawn => {
+                let sweep = (t / duration).clamp(0.0, 1.0);
+                let arch = (sweep * PI).sin();
+                let (f0, pulse, gain) = match sound {
+                    Sound::Trill => (455.0 + arch * 385.0, 0.60 + 0.40 * (2.0 * PI * 34.0 * t).sin().abs(), 0.15),
+                    Sound::Mrrp => (335.0 + sweep * sweep * 570.0, 0.82 + arch * 0.18, 0.15),
+                    Sound::Chirp => (680.0 + (2.0 * PI * sweep).sin().abs() * 330.0,
+                        0.18 + 0.82 * (2.0 * PI * sweep).sin().abs(), 0.16),
+                    Sound::Yawn => (460.0 + arch * 230.0 - sweep * 225.0, 0.75 + arch * 0.25, 0.12),
+                    _ => (610.0 + arch * 260.0 - sweep * 130.0, 0.92, 0.19),
+                };
+                phase += 2.0 * PI * f0 / RATE as f32;
+                let voiced = phase.sin() + 0.35 * (phase * 2.0).sin() + 0.12 * (phase * 3.0).sin();
+                voiced * (pulse + (t * 2.0 * PI * 3.0).sin() * 0.08) * env * gain
             }
-            if let Some(o) = buf.get_mut(s0 + i) {
-                *o += v * env * vol;
+            Sound::Purr => {
+                phase += 2.0 * PI * 36.0 / RATE as f32;
+                let flutter = 0.45 + 0.55 * (2.0 * PI * 24.0 * t).sin().abs();
+                (phase.sin() * 0.48 + (phase * 2.0).sin() * 0.28 + (phase * 3.0).sin() * 0.10)
+                    * flutter
+                    * env
+                    * 0.22
             }
-        }
+            Sound::Hiss => {
+                rng ^= rng << 13;
+                rng ^= rng >> 17;
+                rng ^= rng << 5;
+                let white = (rng as i32 as f32) / i32::MAX as f32;
+                noise = noise * 0.72 + white * 0.28;
+                noise * env * 0.24
+            }
+            Sound::Grumble => {
+                phase += 2.0 * PI * (145.0 - 50.0 * t / duration) / RATE as f32;
+                (phase.sin() + 0.33 * (3.0 * phase).sin()) * (0.60 + 0.40 * (2.0 * PI * 28.0 * t).sin().abs()) * env * 0.13
+            }
+        };
+        samples.push(sample.clamp(-1.0, 1.0));
     }
-    wav(&buf)
+    wav(&samples)
 }
 
 fn wav(samples: &[f32]) -> Vec<u8> {
@@ -106,45 +133,19 @@ fn wav(samples: &[f32]) -> Vec<u8> {
     out
 }
 
-static BANK: OnceLock<HashMap<Sound, Vec<u8>>> = OnceLock::new();
-
-fn bank() -> &'static HashMap<Sound, Vec<u8>> {
-    BANK.get_or_init(|| {
-        [
-            Sound::Blip,
-            Sound::Chime,
-            Sound::Bell,
-            Sound::ClaudeWait,
-            Sound::ClaudeDone,
-            Sound::Buzz,
-            Sound::Start,
-            Sound::Break,
-        ]
-        .into_iter()
-        .map(|s| (s, render(s)))
-        .collect()
-    })
-}
+static BANK: [OnceLock<Vec<u8>>; Sound::Grumble as usize + 1] = [const { OnceLock::new() }; Sound::Grumble as usize + 1];
 
 /// Plays asynchronously (a new sound cuts the previous one).
 pub fn play(s: Sound) {
-    if let Some(data) = bank().get(&s) {
+    {
+        let data = BANK[s as usize].get_or_init(|| render(s));
         // The buffer lives in a static, so it outlives the async playback.
         unsafe {
-            PlaySoundW(data.as_ptr() as *const u16, std::ptr::null_mut(), SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
+            PlaySoundW(
+                data.as_ptr() as *const u16,
+                std::ptr::null_mut(),
+                SND_MEMORY | SND_ASYNC | SND_NODEFAULT,
+            );
         }
-    }
-}
-
-/// Speaks `text` with Bell's voice (Piper, local). Nothing if not installed.
-pub fn speak(text: &str) {
-    crate::voice::speak(text);
-}
-
-/// Plays a WAV file and waits for it to finish.
-pub fn play_wav_sync(path: &std::path::Path) {
-    let w: Vec<u16> = path.as_os_str().to_string_lossy().encode_utf16().chain(Some(0)).collect();
-    unsafe {
-        PlaySoundW(w.as_ptr(), std::ptr::null_mut(), SND_FILENAME | SND_SYNC | SND_NODEFAULT);
     }
 }

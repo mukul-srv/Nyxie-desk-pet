@@ -5,34 +5,84 @@ pub fn has_devanagari(s: &str) -> bool {
     s.chars().any(is_deva)
 }
 
+/// Keep assistant replies in Latin script. Hindi phrases become Romanized Hinglish.
+pub fn for_voice(s: &str) -> String {
+    if has_devanagari(s) {
+        translit(s)
+    } else {
+        s.to_string()
+    }
+}
+
 fn is_deva(c: char) -> bool {
     ('\u{0900}'..='\u{097F}').contains(&c)
 }
 
 fn consonant(c: char) -> Option<&'static str> {
     Some(match c {
-        'क' => "k", 'ख' => "kh", 'ग' => "g", 'घ' => "gh", 'ङ' => "n",
-        'च' => "ch", 'छ' => "chh", 'ज' => "j", 'झ' => "jh", 'ञ' => "n",
-        'ट' => "t", 'ठ' => "th", 'ड' => "d", 'ढ' => "dh", 'ण' => "n",
-        'त' => "t", 'थ' => "th", 'द' => "d", 'ध' => "dh", 'न' => "n",
-        'प' => "p", 'फ' => "ph", 'ब' => "b", 'भ' => "bh", 'म' => "m",
-        'य' => "y", 'र' => "r", 'ल' => "l", 'व' => "v",
-        'श' => "sh", 'ष' => "sh", 'स' => "s", 'ह' => "h",
+        'क' => "k",
+        'ख' => "kh",
+        'ग' => "g",
+        'घ' => "gh",
+        'ङ' => "n",
+        'च' => "ch",
+        'छ' => "chh",
+        'ज' => "j",
+        'झ' => "jh",
+        'ञ' => "n",
+        'ट' => "t",
+        'ठ' => "th",
+        'ड' => "d",
+        'ढ' => "dh",
+        'ण' => "n",
+        'त' => "t",
+        'थ' => "th",
+        'द' => "d",
+        'ध' => "dh",
+        'न' => "n",
+        'प' => "p",
+        'फ' => "ph",
+        'ब' => "b",
+        'भ' => "bh",
+        'म' => "m",
+        'य' => "y",
+        'र' => "r",
+        'ल' => "l",
+        'व' => "v",
+        'श' => "sh",
+        'ष' => "sh",
+        'स' => "s",
+        'ह' => "h",
         _ => return None,
     })
 }
 
 fn nukta(c: char) -> Option<&'static str> {
     Some(match c {
-        'क' => "q", 'ख' => "kh", 'ग' => "gh", 'ज' => "z", 'ड' => "r", 'ढ' => "rh", 'फ' => "f",
+        'क' => "q",
+        'ख' => "kh",
+        'ग' => "gh",
+        'ज' => "z",
+        'ड' => "r",
+        'ढ' => "rh",
+        'फ' => "f",
         _ => return None,
     })
 }
 
 fn vowel(c: char) -> Option<&'static str> {
     Some(match c {
-        'अ' => "a", 'आ' => "aa", 'इ' => "i", 'ई' => "ee", 'उ' => "u", 'ऊ' => "oo", 'ऋ' => "ri",
-        'ए' => "e", 'ऐ' => "ai", 'ओ' => "o", 'औ' => "au",
+        'अ' => "a",
+        'आ' => "aa",
+        'इ' => "i",
+        'ई' => "ee",
+        'उ' => "u",
+        'ऊ' => "oo",
+        'ऋ' => "ri",
+        'ए' => "e",
+        'ऐ' => "ai",
+        'ओ' => "o",
+        'औ' => "au",
         _ => return None,
     })
 }
@@ -40,8 +90,16 @@ fn vowel(c: char) -> Option<&'static str> {
 /// (mid-word, word-final)
 fn matra(c: char) -> Option<(&'static str, &'static str)> {
     Some(match c {
-        'ा' => ("aa", "a"), 'ि' => ("i", "i"), 'ी' => ("ee", "i"), 'ु' => ("u", "u"), 'ू' => ("oo", "u"),
-        'ृ' => ("ri", "ri"), 'े' => ("e", "e"), 'ै' => ("ai", "ai"), 'ो' => ("o", "o"), 'ौ' => ("au", "au"),
+        'ा' => ("aa", "a"),
+        'ि' => ("i", "i"),
+        'ी' => ("ee", "i"),
+        'ु' => ("u", "u"),
+        'ू' => ("oo", "u"),
+        'ृ' => ("ri", "ri"),
+        'े' => ("e", "e"),
+        'ै' => ("ai", "ai"),
+        'ो' => ("o", "o"),
+        'ौ' => ("au", "au"),
         _ => return None,
     })
 }
@@ -66,7 +124,15 @@ pub fn translit(s: &str) -> String {
                 Some('\u{094D}') => j += 1, // virama: no vowel
                 Some(m) if matra(m).is_some() => {
                     let (mid, fin) = matra(m).unwrap();
-                    out.push_str(if word_end(j + 1) || matches!(ch.get(j + 1), Some('ं' | 'ँ')) && word_end(j + 2) { fin } else { mid });
+                    out.push_str(
+                        if word_end(j + 1)
+                            || matches!(ch.get(j + 1), Some('ं' | 'ँ')) && word_end(j + 2)
+                        {
+                            fin
+                        } else {
+                            mid
+                        },
+                    );
                     j += 1;
                 }
                 Some('ं' | 'ँ' | 'ः') => out.push('a'),
@@ -90,6 +156,7 @@ pub fn translit(s: &str) -> String {
                 '।' | '॥' => out.push('.'),
                 '\u{094D}' | '\u{093C}' => {}
                 '०'..='९' => out.push(char::from(b'0' + (c as u32 - '०' as u32) as u8)),
+                _ if is_deva(c) => {}
                 _ => out.push(c),
             }
         }
@@ -100,8 +167,17 @@ pub fn translit(s: &str) -> String {
 
 /// Text for the robot screen: ASCII only.
 pub fn for_robot(s: &str) -> String {
-    let t = if has_devanagari(s) { translit(s) } else { s.to_string() };
-    t.chars().filter(|c| c.is_ascii()).collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ")
+    let t = if has_devanagari(s) {
+        translit(s)
+    } else {
+        s.to_string()
+    };
+    t.chars()
+        .filter(|c| c.is_ascii())
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 #[cfg(test)]
@@ -114,6 +190,9 @@ mod tests {
         assert_eq!(translit("भाइयों और बहनों"), "bhaaiyon aur bahanon");
         assert_eq!(translit("संकल्प"), "sankalp");
         assert_eq!(translit("काम हो गया।"), "kaam ho gaya.");
-        assert_eq!(for_robot("दोस्त, Claude को देखिए!"), "dost, Claude ko dekhie!");
+        assert_eq!(
+            for_robot("दोस्त, Claude को देखिए!"),
+            "dost, Claude ko dekhie!"
+        );
     }
 }
