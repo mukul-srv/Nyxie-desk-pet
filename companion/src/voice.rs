@@ -734,7 +734,7 @@ fn converse(
             Err(error) => {
                 crate::log(&format!("voice chat failed: {error}"));
                 (
-                    "I can't reach my local brain right now. Give me a moment, nyah.".into(),
+                    "That didn't match a command, and my chat brain, Ollama, isn't running, nyah.".into(),
                     false,
                     false,
                 )

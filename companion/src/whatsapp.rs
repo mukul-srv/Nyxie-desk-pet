@@ -86,6 +86,24 @@ pub enum Who {
     Unknown,
 }
 
+/// A name spelled out ("d e v a n", or "dev a n" as speech recognition writes it)
+/// is joined back into one word.
+pub fn join_spelled(first: &str, message: &str) -> (String, String) {
+    let bare = |word: &str| word.chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_lowercase();
+    let letter = |word: &str| bare(word).chars().count() == 1 && word.chars().any(char::is_alphabetic);
+    let words: Vec<&str> = message.split_whitespace().collect();
+    let count = words.iter().take_while(|word| letter(word)).count();
+    // One stray letter is usually the message ("text Riya i am late").
+    if (count >= 2 || (count == 1 && letter(first))) && count < words.len() {
+        let name = std::iter::once(first).chain(words[..count].iter().copied()).map(bare).collect();
+        return (name, words[count..].join(" "));
+    }
+    if first.split(['-', '.']).filter(|part| !part.is_empty()).count() >= 3 && first.split(['-', '.']).all(|part| part.len() <= 1) {
+        return (bare(first), message.into());
+    }
+    (first.into(), message.into())
+}
+
 /// How a name sounds, roughly: speech recognition writes "Ananya" as "unanyah".
 fn sound(name: &str) -> String {
     let mut out = String::new();
@@ -365,7 +383,15 @@ pub fn draft_by_search(name: &str, message: &str) -> Result<(String, WindowTarge
         // Misheard? Clear the search and compare with the chats in the list.
         type_in_box(&target, search_box, true, "")?;
         std::thread::sleep(Duration::from_millis(700));
-        let similar = similar_chats(&target, name)?;
+        let mut similar = similar_chats(&target, name)?;
+        // Not in the visible list: search its first letters and compare those.
+        if similar.is_empty() && name.chars().count() > 3 {
+            let start: String = name.chars().take(3).collect();
+            if type_in_box(&target, search_box, true, &start)? {
+                std::thread::sleep(Duration::from_millis(900));
+                similar = similar_chats(&target, name)?;
+            }
+        }
         if let [only] = similar.as_slice() {
             chosen = open_chat(&target, only)?;
         } else if similar.len() > 1 {
@@ -429,6 +455,12 @@ fn reads_contact_files_and_picks_recipients() {
     let texts = [([470, 70], "chats"), ([864, 75], "ananya"), ([900, 400], "riya")];
     assert!(heading_is(&texts, 850, "ananya"));
     assert!(!heading_is(&texts, 850, "riya"));
+    let joined = |first, message| join_spelled(first, message);
+    for (first, message) in [("dev", "a n hello there"), ("d", "e v a n hello there"), ("D-E-V-A-N", "hello there")] {
+        assert_eq!(joined(first, message), ("devan".into(), "hello there".into()), "{first}");
+    }
+    assert_eq!(joined("Riya", "i am late"), ("Riya".into(), "i am late".into()));
+    assert!(sounds_like("devan", "Devon"));
     assert!(sounds_like("unanyah", "Ananya"));
     assert!(!sounds_like("Riya", "Rahul"));
     let saved = Contacts::from([("ananya".to_string(), "+919876543210".to_string())]);
