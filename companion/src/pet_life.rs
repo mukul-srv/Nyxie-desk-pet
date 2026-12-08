@@ -196,9 +196,12 @@ fn draw(dest: &mut Pixmap, pose: &Pixmap, x: f32, foot: f32, size: f32, ground: 
             (0.56, 0.36, 0.98), (0.53, 0.38, 0.98), (0.50, 0.45, 0.98),
         ];
         let normalized = Transform::from_scale(256.0, 256.0).post_concat(transform);
-        let (hx, hy, _) = HEADS[frame];
-        // The torso sits below and behind the head in every activity drawing.
-        costume.draw_torso(dest, normalized, (hx - 0.14, hy + 0.2, 0.28, 0.16), opacity, mask);
+        // Torso centres: behind the head when crouched, under it when sitting.
+        // The last drawing is the cat in the box, where only the head shows.
+        const TORSOS: [(f32, f32); 5] = [(0.44, 0.76), (0.50, 0.58), (0.38, 0.76), (0.55, 0.71), (0.53, 0.73)];
+        if let Some(&(tx, ty)) = TORSOS.get(frame) {
+            costume.draw_torso(dest, normalized, (tx, ty, 0.25, 0.15), opacity, mask);
+        }
         costume.draw_headwear(dest, normalized, HEADS[frame], opacity, mask);
     }
 }

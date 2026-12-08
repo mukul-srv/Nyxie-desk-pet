@@ -189,7 +189,20 @@ impl Costume {
                 target.fill_path(&path, &paint, tiny_skia::FillRule::Winding, pose, mask);
             }
         };
+        // A round detail; `r` is in torso heights so it stays circular.
+        let disk = |cx: f32, cy: f32, r: f32, rgb: u32, target: &mut Pixmap| {
+            if let Some(path) = tiny_skia::PathBuilder::from_circle(x + cx * w, y + cy * h, r * h) {
+                let mut paint = tiny_skia::Paint::default();
+                let mut shade = color(rgb);
+                shade.apply_opacity(opacity);
+                paint.set_color(shade);
+                paint.anti_alias = true;
+                target.fill_path(&path, &paint, tiny_skia::FillRule::Winding, pose, mask);
+            }
+        };
         // Points are relative to the torso centre, in torso widths and heights.
+        // A dark edge first, so it reads as clothing and not a flat sticker.
+        shape(&[(-0.42, -0.28), (0.39, -0.41), (0.56, 0.1), (0.33, 0.58), (-0.37, 0.54), (-0.56, 0.1)], 0x0d0b12, target);
         shape(&[(-0.38, -0.22), (0.36, -0.34), (0.5, 0.1), (0.3, 0.5), (-0.34, 0.46), (-0.5, 0.1)], main, target);
         shape(&[(-0.34, 0.3), (0.34, 0.32), (0.3, 0.5), (-0.34, 0.46)], trim, target);
         if let Some(cape) = cape {
@@ -197,11 +210,51 @@ impl Costume {
             shape(&[(0.42, -0.46), (0.3, -0.2), (0.14, -0.3)], trim, target);
         }
         match self {
-            Self::CaptainAmerica => shape(&[(0.12, -0.28), (0.18, -0.08), (0.34, -0.06), (0.21, 0.05), (0.26, 0.24), (0.12, 0.12), (-0.02, 0.24), (0.03, 0.05), (-0.1, -0.06), (0.06, -0.08)], trim, target),
-            Self::IronMan => shape(&[(0.12, -0.18), (0.24, -0.02), (0.12, 0.14), (0.0, -0.02)], 0x57e5ff, target),
-            Self::BlackPanther => shape(&[(-0.2, -0.24), (-0.04, 0.02), (0.1, -0.26), (0.22, 0.0), (0.36, -0.3), (0.34, -0.34), (-0.18, -0.26)], trim, target),
-            Self::SpiderMan => shape(&[(0.12, -0.26), (0.17, -0.07), (0.32, -0.18), (0.2, 0.0), (0.34, 0.14), (0.15, 0.06), (0.12, 0.26), (0.09, 0.06), (-0.1, 0.14), (0.04, 0.0), (-0.08, -0.18), (0.07, -0.07)], 0x15121c, target),
-            _ => {}
+            Self::CaptainAmerica => {
+                shape(&[(0.12, -0.28), (0.18, -0.08), (0.34, -0.06), (0.21, 0.05), (0.26, 0.24), (0.12, 0.12), (-0.02, 0.24), (0.03, 0.05), (-0.1, -0.06), (0.06, -0.08)], trim, target);
+                for (radius, rgb) in [(0.34, 0x0d0b12), (0.30, 0xe74452), (0.22, 0xf8e7dd), (0.15, 0xe74452), (0.09, 0x315c9b)] {
+                    disk(-0.28, 0.08, radius, rgb, target);
+                }
+            }
+            Self::IronMan => {
+                shape(&[(-0.38, -0.2), (-0.14, -0.28), (-0.2, -0.06), (-0.46, 0.02)], trim, target);
+                disk(0.12, -0.02, 0.2, trim, target);
+                disk(0.12, -0.02, 0.13, 0x57e5ff, target);
+                disk(0.12, -0.02, 0.06, 0xf4feff, target);
+            }
+            Self::Thor => {
+                for cx in [-0.06, 0.12, 0.3] {
+                    disk(cx, -0.05, 0.1, trim, target);
+                }
+                shape(&[(-0.52, 0.1), (-0.22, 0.04), (-0.18, 0.3), (-0.48, 0.36)], 0x8d99ab, target);
+                shape(&[(-0.35, 0.32), (-0.29, 0.31), (-0.24, 0.56), (-0.3, 0.57)], 0x7a4a2a, target);
+            }
+            Self::Loki => {
+                shape(&[(-0.1, -0.28), (0.12, 0.0), (0.34, -0.32), (0.28, -0.34), (0.12, -0.14), (-0.04, -0.29)], trim, target);
+                shape(&[(-0.06, -0.02), (0.12, 0.2), (0.3, -0.04), (0.24, -0.06), (0.12, 0.06), (0.0, -0.03)], trim, target);
+            }
+            Self::DoctorDoom => {
+                disk(0.34, -0.2, 0.12, 0xeed16a, target);
+                disk(-0.1, -0.16, 0.12, 0xeed16a, target);
+                shape(&[(-0.1, -0.18), (0.34, -0.23), (0.34, -0.17), (-0.1, -0.12)], 0xeed16a, target);
+            }
+            Self::ScarletWitch => shape(&[(-0.18, -0.26), (0.12, 0.24), (0.42, -0.34), (0.28, -0.3), (0.12, -0.02), (-0.04, -0.28)], trim, target),
+            Self::DoctorStrange => {
+                shape(&[(-0.3, 0.16), (0.42, 0.06), (0.42, 0.16), (-0.3, 0.27)], 0x8a5a2e, target);
+                disk(0.12, -0.04, 0.17, 0xeed16a, target);
+                disk(0.12, -0.04, 0.08, 0x4fe38a, target);
+            }
+            Self::BlackPanther => {
+                shape(&[(-0.2, -0.24), (-0.04, 0.02), (0.1, -0.26), (0.22, 0.0), (0.36, -0.3), (0.34, -0.34), (-0.18, -0.26)], trim, target);
+                disk(0.1, 0.12, 0.08, trim, target);
+            }
+            Self::SpiderMan => {
+                for end in [(-0.34, -0.2), (-0.46, 0.1), (-0.3, 0.4), (0.12, 0.48), (0.46, 0.1), (0.34, -0.3)] {
+                    shape(&[(0.12, 0.0), (end.0, end.1), (end.0 + 0.025, end.1 + 0.03)], 0x15121c, target);
+                }
+                shape(&[(0.12, -0.26), (0.17, -0.07), (0.32, -0.18), (0.2, 0.0), (0.34, 0.14), (0.15, 0.06), (0.12, 0.26), (0.09, 0.06), (-0.1, 0.14), (0.04, 0.0), (-0.08, -0.18), (0.07, -0.07)], 0x15121c, target);
+            }
+            Self::None => {}
         }
     }
 
