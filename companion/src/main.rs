@@ -37,6 +37,7 @@ mod pet_motion;
 mod pet_rig;
 mod pet_fx;
 mod pet_life;
+mod pet_react;
 mod planner;
 mod reply_cache;
 mod tool_phrase;
@@ -567,6 +568,9 @@ fn run(cfg: Config) {
                 }
                 server::AppEvent::NotificationCaptured { source, prompted } => {
                     notification_sources.push((source, prompted));
+                    if let Some(p) = &pet {
+                        p.react(crate::pet_motion::Reaction::Startle);
+                    }
                 }
                 server::AppEvent::Claude { state, project } => {
                     if let Some(p) = &pet {

@@ -102,6 +102,11 @@ pub fn ground() -> f32 {
     point(0.0, 1300.0).1
 }
 
+/// How far the head leans toward the pointer, in canvas px. Costumes follow it.
+pub fn head_shift(gaze: [i8; 2]) -> (f32, f32) {
+    (f32::from(gaze[0]) * 1.5, f32::from(gaze[1]) * 0.75)
+}
+
 /// Scale a part to its final size once.
 fn part(png: &[u8], (left, top, scale): (f32, f32, f32)) -> Part {
     let source = image::load_from_memory_with_format(png, image::ImageFormat::Png).expect(SOURCE);
@@ -193,14 +198,17 @@ pub fn draw(target: &mut Pixmap, base: Transform, pose: Pose, lens: Option<[u8; 
     for (paw, raised) in art.paws.iter().zip(pose.paws) {
         put(paw, &paw.image, Transform::from_translate(0.0, -f32::from(raised) * FIT_SCALE * TO_CANVAS));
     }
+    let (hx, hy) = head_shift(pose.gaze);
+    let head = Transform::from_translate(hx, hy);
     for ((ear, degrees), root) in art.ears.iter().zip(pose.ears).zip([(420.0, 330.0), (840.0, 330.0)]) {
-        put(ear, &ear.image, turn(degrees, root));
+        put(ear, &ear.image, turn(degrees, root).post_concat(head));
     }
-    put(&art.head, &art.head.image, still);
+    put(&art.head, &art.head.image, head);
 
+    // The eyes travel a little further than the head carrying them.
     let look = Transform::from_translate(
-        f32::from(pose.gaze[0]) * 3.0 * TO_CANVAS * 1.5,
-        f32::from(pose.gaze[1]) * 1.5 * TO_CANVAS * 1.5,
+        f32::from(pose.gaze[0]) * 3.0 * TO_CANVAS * 1.5 + hx,
+        f32::from(pose.gaze[1]) * 1.5 * TO_CANVAS * 1.5 + hy,
     );
     let eyes = if pose.face == Face::Surprised {
         &art.wide

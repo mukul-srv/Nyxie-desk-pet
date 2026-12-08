@@ -23,6 +23,9 @@ pub enum Reaction {
     Sleepy,
     Affection,
     Showtime,
+    Duck,
+    Perk,
+    Startle,
 }
 
 impl Reaction {
@@ -36,6 +39,7 @@ impl Reaction {
             Self::Sleepy => Sound::Yawn,
             Self::Affection => Sound::Purr,
             Self::Showtime => Sound::Chirp,
+            Self::Duck | Self::Perk | Self::Startle => Sound::Mrrp,
         }
     }
 
@@ -48,6 +52,9 @@ impl Reaction {
             "sleepy" | "yawn" => Some(Self::Sleepy),
             "head scritch" | "scritch" | "pet you" => Some(Self::Affection),
             "costume trick" | "show off" | "show off your costume" => Some(Self::Showtime),
+            "duck" => Some(Self::Duck),
+            "perk up" => Some(Self::Perk),
+            "startle" => Some(Self::Startle),
             _ => None,
         }
     }
@@ -61,6 +68,9 @@ impl Reaction {
             Self::Sleepy => 760.0,
             Self::Affection => 700.0,
             Self::Showtime => 950.0,
+            Self::Duck => 900.0,
+            Self::Perk => 900.0,
+            Self::Startle => 800.0,
         }
     }
 }
@@ -173,7 +183,8 @@ fn draw_idle(
     let cape_sway = f32::from(pose.breath) * 0.7 + f32::from(pose.tail) * 0.1;
     appearance.costume.draw_cape(layer, body, cape_sway, opacity);
     crate::pet_rig::draw(layer, body, pose, appearance.costume.lens_color(), opacity);
-    appearance.costume.draw(layer, body, opacity);
+    let (hx, hy) = crate::pet_rig::head_shift(pose.gaze);
+    appearance.costume.draw(layer, body.pre_translate(hx, hy), opacity);
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -231,7 +242,8 @@ impl Motion {
 
     pub fn update(&mut self, now: f32, sleepy: bool, walking: bool, voice_active: bool) {
         use Activity::*;
-        if voice_active { self.reaction = None; }
+        // A notification startle outlives the bubble that announces it.
+        if voice_active && !matches!(self.reaction, Some((Reaction::Startle, _))) { self.reaction = None; }
         if voice_active || !self.is_peeking(now) {
             self.peek_at = None;
         }
@@ -355,18 +367,38 @@ impl Motion {
                 Reaction::Sleepy => (-1.3, 0.8, -2.0, 0.0),
                 Reaction::Affection => (-2.4, -1.4, 7.0, 0.0),
                 Reaction::Showtime => (4.0, -7.0, 11.0, -1.0),
+                Reaction::Duck => (0.0, 0.0, -12.0, 0.0),
+                Reaction::Perk => (0.0, 0.0, 9.0, 0.0),
+                Reaction::Startle => (-2.0, -9.0, 15.0, 0.0),
             };
             let body = base.post_rotate_at(tilt * amount, center.0, feet)
                 .post_translate(0.0, hop * amount * size / FIT);
+            // Ducking flattens her toward the ground; perking up stretches her.
+            let height = 1.0 + amount * match kind {
+                Reaction::Duck => -0.16,
+                Reaction::Perk => 0.05,
+                _ => 0.0,
+            };
+            let ground = crate::pet_rig::ground();
+            let body = body.pre_concat(Transform::from_row(1.0, 0.0, 0.0, height, 0.0, ground * (1.0 - height)));
             (body, flick * amount, gaze * amount * 0.28)
         };
         let face = match kind {
-            Reaction::Alert => Face::Surprised,
+            Reaction::Alert | Reaction::Duck | Reaction::Perk | Reaction::Startle => Face::Surprised,
             Reaction::Celebrate | Reaction::Affection | Reaction::Showtime => Face::Happy,
             _ => Face::Neutral,
         };
         let gaze = if reduced { [0.0, 0.0] } else { [appearance.gaze.0 + glance, appearance.gaze.1] };
+        // Degrees the ears fold out (positive) or prick in.
+        let fold = match kind {
+            Reaction::Duck => 16.0,
+            Reaction::Startle => 7.0,
+            Reaction::Perk => -7.0,
+            _ => 0.0,
+        };
+        let fold = if reduced { 0 } else { (fold * amount) as i8 };
         let pose = Sitting {
+            ears: [-fold, fold],
             tail: flick.round() as i8,
             blink,
             face,
@@ -377,7 +409,8 @@ impl Motion {
         };
         appearance.costume.draw_cape(layer, body, if reduced { 0.0 } else { -6.0 * amount }, 1.0);
         crate::pet_rig::draw(layer, body, pose, appearance.costume.lens_color(), 1.0);
-        appearance.costume.draw(layer, body, 1.0);
+        let (hx, hy) = crate::pet_rig::head_shift(pose.gaze);
+        appearance.costume.draw(layer, body.pre_translate(hx, hy), 1.0);
         match kind {
             Reaction::Affection => crate::pet_fx::heart(layer, center, size, progress, reduced),
             Reaction::Showtime => crate::pet_fx::costume_trick(layer, center, size, progress, reduced, appearance.costume),

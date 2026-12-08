@@ -62,6 +62,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 use crate::pet_motion::{Appearance, Attention, Motion, Reaction, FIT};
 use crate::pet_life::Scene;
+use crate::pet_react::Sense;
 use crate::notch::{self, Dock, Edge, Style};
 use crate::costume::Costume;
 use crate::pet_rig::Face;
@@ -1003,6 +1004,7 @@ struct Pet {
     voice_partial: String,
     attention: Attention,
     motion: Motion,
+    senses: crate::pet_react::Senses,
     reduced_motion: bool,
     cat_sounds: bool,
     playful_idle: bool,
@@ -1543,6 +1545,32 @@ impl Pet {
         }
     }
 
+    /// Reactions to the pointer and to typing.
+    fn notice(&mut self, now: f32, cursor: (i32, i32), interrupted: bool) {
+        let g = self.geo();
+        let at = (
+            (cursor.0 as f32 - self.x as f32 - g.face.0) / self.scale,
+            (cursor.1 as f32 - self.y as f32 - g.face.1) / self.scale,
+        );
+        let over = self.hit(cursor.0, cursor.1) && !self.in_bar(cursor.0, cursor.1);
+        let sense = self.senses.sense(now, at, over, self.pressed.is_some(), crate::win::idle_ms() as f32);
+        let Some(sense) = sense.filter(|_| !interrupted && !self.prefs.quiet) else { return };
+        // Stroking is the user's doing; the rest is her own play.
+        let sitting = !self.motion.scene_active() && !self.motion.reacting(now) && !self.motion.is_peeking(now);
+        let own = self.playful_idle && !self.reduced_motion && sitting;
+        match sense {
+            Sense::Stroke => {
+                self.motion.react(Reaction::Affection, now);
+                if self.cat_sounds {
+                    crate::sound::play(crate::sound::Sound::Purr);
+                }
+            }
+            Sense::Duck if own => self.motion.react(Reaction::Duck, now),
+            Sense::Typing if own => self.motion.react(Reaction::Perk, now),
+            _ => {}
+        }
+    }
+
     fn menu(&mut self) {
         const OPEN: usize = 1;
         const FOLLOW: usize = 2;
@@ -2054,6 +2082,7 @@ impl Pet {
         } else {
             self.hover_visit = None;
         }
+        self.notice(now, c, interrupts_scene);
         let ambient = self.playful_idle && !self.prefs.quiet && !hovering
             && !self.reduced_motion && mood == Mood::Idle;
         self.motion.update_life(now, interrupts_scene, ambient);
@@ -2408,6 +2437,7 @@ fn run(feed: Arc<Mutex<Feed>>, shared: &crate::server::SharedRef, request_microp
             voice_partial: String::new(),
             attention: Default::default(),
             motion: Default::default(),
+            senses: Default::default(),
             reduced_motion: reduced_motion(),
             cat_sounds: false,
             playful_idle: true,
@@ -2539,7 +2569,7 @@ pub fn preview_motion(dir: &std::path::Path) -> Result<(), Box<dyn std::error::E
         ("attention", 84), ("sleep", 67), ("walk", 74), ("peek", 57), ("speech", 57),
         ("idle", 300), ("curious", 32), ("slow-blink", 32), ("celebrate", 32), ("alert", 32), ("yawn", 32),
         ("toy-hunt", 112), ("paw-wash", 112), ("box-ambush", 112),
-        ("head-scritch", 32), ("costume-trick", 38), ("catnap", 155), ("watch-a-butterfly", 92),
+        ("head-scritch", 32), ("duck", 36), ("perk-up", 36), ("startle", 34), ("costume-trick", 38), ("catnap", 155), ("watch-a-butterfly", 92),
     ] {
         let action = scene.replace('-', " ");
         let dir = dir.join(scene);
