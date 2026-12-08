@@ -703,7 +703,7 @@ fn converse(
             history.drain(..history.len() - 12);
         }
 
-        if transcript.trim_matches(|c: char| !c.is_alphanumeric()).eq_ignore_ascii_case("stop listening") {
+        if crate::intent::command_body_raw(&transcript).trim_matches(|c: char| !c.is_alphanumeric()).eq_ignore_ascii_case("stop listening") {
             if let Ok(mut sh) = shared.lock() {
                 sh.store.prefs.voice_enabled = false;
                 sh.store.save();
@@ -787,6 +787,10 @@ fn converse(
                     }
                 }
             }
+        }
+        // Without playback nothing drained the mic: talk during a slow reply is not a command.
+        if !spoken_replies(shared) {
+            while rx.try_recv().is_ok() {}
         }
         if notification_prompt && active_notification_prompt(shared).is_none() {
             return heard_request;
