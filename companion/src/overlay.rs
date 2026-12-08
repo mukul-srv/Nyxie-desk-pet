@@ -1026,11 +1026,13 @@ struct Pet {
     alpha: f32,
     last_checks: f32,
     appear: f32,
+    /// Between 23:00 and 05:00, for yawns.
+    night: bool,
 }
 
 #[derive(PartialEq)]
 struct Still {
-    pose: crate::pet_rig::Pose,
+    frame: crate::pet_motion::Frame,
     window: [i32; 4],
     placed: [u32; 6],
     style: Style,
@@ -1434,7 +1436,7 @@ impl Pet {
         let (distance, x, _) = nearest_perimeter_point(&path, ax, ay);
         self.roam_monitor = Some(m);
         if self.motion.advancing(now) {
-            self.roam_distance = (distance + dt * 0.044).rem_euclid(length);
+            self.roam_distance = (distance + dt * 0.044 * self.motion.heading(now)).rem_euclid(length);
             let (next_x, next_y) = perimeter_point_at(&path, self.roam_distance);
             self.motion.face_travel(next_x - x);
             self.move_to_anchor(next_x, next_y);
@@ -2083,11 +2085,13 @@ impl Pet {
             self.hover_visit = None;
         }
         self.notice(now, c, interrupts_scene);
+        // She plays while the user works or listens to music too, but not while they are away.
         let ambient = self.playful_idle && !self.prefs.quiet && !hovering
-            && !self.reduced_motion && mood == Mood::Idle;
-        self.motion.update_life(now, interrupts_scene, ambient);
-        let walking = self.prefs.roam_edge && !self.prefs.quiet && !hovering && !self.dragging
-            && !speaking && mood == Mood::Idle && !self.motion.is_peeking(now)
+            && !self.reduced_motion && mood != Mood::Sleepy;
+        let roaming = self.prefs.roam_edge && mood == Mood::Idle;
+        self.motion.update_life(now, interrupts_scene, ambient, self.night, !roaming);
+        let walking = (roaming || (self.motion.strolling(now) && ambient)) && !self.prefs.quiet && !hovering
+            && !self.dragging && !speaking && !self.motion.is_peeking(now) && !self.motion.reacting(now)
             && !self.motion.scene_active();
         self.motion.update(now, mood == Mood::Sleepy, walking, attention || speaking);
         self.advance_roaming(dt, now);
@@ -2107,6 +2111,7 @@ impl Pet {
         if now - self.last_checks > 1000.0 {
             self.last_checks = now;
             self.fs_hidden = fullscreen_app_active(self.hwnd);
+            self.night = !(5..23).contains(&crate::win::local_hour_and_day().0);
             // A monitor can be unplugged or resized: drop the cached rectangle.
             if !self.dragging {
                 let (x, y) = self.anchor();
@@ -2168,11 +2173,11 @@ impl Pet {
         if busy {
             return None;
         }
-        let pose = self.motion.still(now, &self.attention, self.appearance(now, speaking))?;
+        let frame = self.motion.still(now, &self.attention, self.appearance(now, speaking))?;
         let g = self.geo();
         let (dx, dy) = self.edge_alignment_offset();
         Some(Still {
-            pose,
+            frame,
             window: [self.x, self.y, self.w, self.h],
             placed: [g.body.0, g.body.1, g.k, self.scale, dx, dy].map(f32::to_bits),
             style: self.prefs.style,
@@ -2456,6 +2461,7 @@ fn run(feed: Arc<Mutex<Feed>>, shared: &crate::server::SharedRef, request_microp
             alpha: 0.0,
             last_checks: 0.0,
             appear: 0.0,
+            night: false,
         };
         if pet.text.is_none() {
             crate::log("overlay: no system font found, speech disabled");
@@ -2499,8 +2505,6 @@ fn run(feed: Arc<Mutex<Feed>>, shared: &crate::server::SharedRef, request_microp
             let dt = last.elapsed().as_secs_f32() * 1000.0;
             let frame_ms = if pet.pressed.is_some() || (pet.prefs.roam_edge && !pet.prefs.quiet) {
                 14.0
-            } else if pet.motion.scene_active() {
-                31.0
             } else if pet.bubble.is_some() || pet.hover > 0.05 {
                 31.0
             } else {
@@ -2568,7 +2572,7 @@ pub fn preview_motion(dir: &std::path::Path) -> Result<(), Box<dyn std::error::E
     for (scene, frames) in [
         ("attention", 84), ("sleep", 67), ("walk", 74), ("peek", 57), ("speech", 57),
         ("idle", 300), ("curious", 32), ("slow-blink", 32), ("celebrate", 32), ("alert", 32), ("yawn", 32),
-        ("toy-hunt", 112), ("paw-wash", 112), ("box-ambush", 112),
+        ("big-stretch", 74), ("loaf", 232), ("toy-hunt", 112), ("paw-wash", 112), ("box-ambush", 112),
         ("head-scritch", 32), ("duck", 36), ("perk-up", 36), ("startle", 34), ("costume-trick", 38), ("catnap", 155), ("watch-a-butterfly", 92),
     ] {
         let action = scene.replace('-', " ");
@@ -2594,7 +2598,7 @@ pub fn preview_motion(dir: &std::path::Path) -> Result<(), Box<dyn std::error::E
                 }
             }
             let speaking = scene == "speech" && (400.0..1920.0).contains(&now);
-            motion.update_life(now, false, false);
+            motion.update_life(now, false, false, false, false);
             motion.update(now, sleepy, walking, attention.active(now) || speaking);
             let mut canvas = Pixmap::new(w.ceil() as u32, h.ceil() as u32)
                 .ok_or("invalid preview dimensions")?;

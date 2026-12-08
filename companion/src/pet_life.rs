@@ -6,7 +6,10 @@ use image::{imageops, RgbaImage};
 use tiny_skia::{Color, FillRule, FilterQuality, Mask, Paint, PathBuilder, Pixmap, PixmapPaint, Rect, Stroke, Transform};
 
 const ATLAS: &[u8] = include_bytes!("../../design/life/nyxie-activities.png");
-const IDLE_BEFORE_FIRST_SCENE: f32 = 42_000.0;
+const IDLE_BEFORE_FIRST_SCENE: f32 = 20_000.0;
+/// Rest between things she does on her own: this plus up to `GAP_SPREAD`.
+const GAP: f32 = 16_000.0;
+const GAP_SPREAD: u64 = 20_000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Scene {
@@ -15,12 +18,31 @@ pub enum Scene {
     Box,
     Nap,
     Butterfly,
+    Stretch,
+    Loaf,
 }
 
+/// Something she decides to do on her own. Only scenes are drawn by `Life`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Act {
+    Scene(Scene),
+    /// Peek up from the edge.
+    Peek,
+    Yawn,
+    /// Walk along the edge and sit somewhere new.
+    Stroll,
+}
+
+const ACTS: [Act; 10] = [
+    Act::Scene(Scene::Butterfly), Act::Scene(Scene::Bath), Act::Scene(Scene::Hunt), Act::Scene(Scene::Nap),
+    Act::Scene(Scene::Box), Act::Scene(Scene::Stretch), Act::Scene(Scene::Loaf), Act::Peek, Act::Yawn, Act::Stroll,
+];
+
 impl Scene {
-    pub const CHOICES: [(&str, Self); 5] = [
+    pub const CHOICES: [(&str, Self); 7] = [
         ("Toy hunt", Self::Hunt), ("Paw wash", Self::Bath), ("Box ambush", Self::Box),
         ("Catnap", Self::Nap), ("Watch a butterfly", Self::Butterfly),
+        ("Big stretch", Self::Stretch), ("Loaf", Self::Loaf),
     ];
 
     pub fn named(value: &str) -> Option<Self> {
@@ -30,6 +52,8 @@ impl Scene {
             "box ambush" | "hide in a box" | "get in the box" => Some(Self::Box),
             "catnap" | "take a nap" | "have a nap" => Some(Self::Nap),
             "watch a butterfly" | "butterfly" | "watch the butterfly" => Some(Self::Butterfly),
+            "big stretch" | "stretch" | "have a stretch" => Some(Self::Stretch),
+            "loaf" | "loaf up" => Some(Self::Loaf),
             _ => None,
         }
     }
@@ -41,6 +65,8 @@ impl Scene {
             Self::Box => 3760.0,
             Self::Nap => 5600.0,
             Self::Butterfly => 3100.0,
+            Self::Stretch => 2600.0,
+            Self::Loaf => 9000.0,
         }
     }
 }
@@ -49,12 +75,17 @@ pub struct Life {
     active: Option<(Scene, f32)>,
     pending: Option<Scene>,
     next_idle: f32,
-    turn: usize,
+    rng: u64,
+    /// The last two things she did, which she will not pick again yet.
+    recent: [Option<Act>; 2],
 }
 
 impl Default for Life {
     fn default() -> Self {
-        Self { active: None, pending: None, next_idle: IDLE_BEFORE_FIRST_SCENE, turn: 0 }
+        let seed = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(1, |d| d.as_nanos() as u64);
+        Self { active: None, pending: None, next_idle: IDLE_BEFORE_FIRST_SCENE, rng: seed | 1, recent: [None; 2] }
     }
 }
 
@@ -80,25 +111,61 @@ impl Life {
         (1.0 - ease(phase(t, 0.0, 170.0))).max(blend(phase(t, scene.duration() - 250.0, scene.duration())))
     }
 
-    pub fn update(&mut self, now: f32, interrupted: bool, ambient_allowed: bool) {
+    pub fn random(&mut self, n: u64) -> u64 {
+        // xorshift64
+        self.rng ^= self.rng << 13;
+        self.rng ^= self.rng >> 7;
+        self.rng ^= self.rng << 17;
+        self.rng % n
+    }
+
+    /// Yawns and naps come up more often at night; she only strolls when she can.
+    fn pick(&mut self, night: bool, can_stroll: bool) -> Act {
+        let mut pool: Vec<Act> = ACTS.to_vec();
+        if night {
+            pool.extend([Act::Yawn, Act::Yawn, Act::Yawn, Act::Scene(Scene::Nap)]);
+        }
+        pool.retain(|&act| (can_stroll || act != Act::Stroll) && !self.recent.contains(&Some(act)));
+        let act = pool[self.random(pool.len() as u64) as usize];
+        self.recent = [Some(act), self.recent[0]];
+        act
+    }
+
+    /// Returns what she just chose to do when it is not a scene.
+    pub fn update(&mut self, now: f32, interrupted: bool, ambient_allowed: bool, night: bool, can_stroll: bool) -> Option<Act> {
         if interrupted {
             if self.active.take().is_some() {
-                self.next_idle = now + IDLE_BEFORE_FIRST_SCENE;
+                self.next_idle = now + GAP;
             }
-            return;
+            return None;
         }
         if self.active.is_some_and(|(scene, start)| now - start >= scene.duration()) {
             self.active = None;
         }
         if let Some(scene) = self.pending.take() {
             self.active = Some((scene, now));
-            self.next_idle = now + IDLE_BEFORE_FIRST_SCENE;
+            self.next_idle = now + scene.duration() + GAP;
         } else if self.active.is_none() && ambient_allowed && now >= self.next_idle {
-            let scene = [Scene::Butterfly, Scene::Bath, Scene::Hunt, Scene::Nap, Scene::Box][self.turn % 5];
-            self.turn = self.turn.wrapping_add(1);
-            self.active = Some((scene, now));
-            self.next_idle = now + [56_000.0, 78_000.0, 64_000.0][self.turn % 3];
+            let act = self.pick(night, can_stroll);
+            self.next_idle = now + GAP + self.random(GAP_SPREAD) as f32;
+            match act {
+                Act::Scene(scene) => {
+                    self.active = Some((scene, now));
+                    self.next_idle += scene.duration();
+                }
+                other => return Some(other),
+            }
         }
+        None
+    }
+
+    /// A scene holding one unchanging drawing, which need not be redrawn.
+    pub fn held(&self, now: f32) -> bool {
+        self.active.is_some_and(|(scene, start)| match scene {
+            Scene::Loaf => (300.0..scene.duration() - 300.0).contains(&(now - start)),
+            Scene::Stretch => (500.0..2100.0).contains(&(now - start)),
+            _ => false,
+        })
     }
 
     pub fn butterfly_gaze(&self, now: f32) -> Option<(f32, f32)> {
@@ -118,6 +185,13 @@ impl Life {
             crate::pet_motion::draw_nap(dest, center, size, t, reduced, costume);
             return true;
         }
+        if matches!(scene, Scene::Stretch | Scene::Loaf) {
+            let fade = if reduced { 1.0 } else { phase(t, 0.0, 170.0) * (1.0 - phase(t, scene.duration() - 250.0, scene.duration())) };
+            // The stretch starts and ends crouched.
+            let stretched = scene == Scene::Stretch && (reduced || (420.0..2150.0).contains(&t));
+            crate::pet_motion::draw_rest(dest, center, size, stretched, costume, fade);
+            return true;
+        }
         let foot = center.1 + size * 0.396;
         let art = art();
         if reduced {
@@ -125,7 +199,7 @@ impl Life {
                 Scene::Hunt => (0, 0.82),
                 Scene::Bath => (4, 0.865),
                 Scene::Box => (5, 0.87),
-                Scene::Nap | Scene::Butterfly => unreachable!(),
+                Scene::Nap | Scene::Butterfly | Scene::Stretch | Scene::Loaf => unreachable!(),
             };
             draw(dest, &art.frames[frame], center.0, foot, size, baseline, 1.0, None, (costume, frame));
             return true;
@@ -134,7 +208,7 @@ impl Life {
             Scene::Hunt => hunt(dest, art, center.0, foot, size, t, costume),
             Scene::Bath => bath(dest, art, center.0, foot, size, t, costume),
             Scene::Box => cardboard(dest, art, center.0, foot, size, t, costume),
-            Scene::Nap | Scene::Butterfly => unreachable!(),
+            Scene::Nap | Scene::Butterfly | Scene::Stretch | Scene::Loaf => unreachable!(),
         }
         true
     }
@@ -319,5 +393,40 @@ fn yarn(dest: &mut Pixmap, x: f32, y: f32, r: f32, t: f32, opacity: f32) {
     if let Some(path) = thread.finish() {
         let stroke = Stroke { width: r * 0.22, ..Default::default() };
         dest.stroke_path(&path, &paint, &stroke, Transform::from_rotate_at(t * 0.34, x, y), None);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn she_keeps_busy_without_repeating_herself() {
+        let mut life = Life::default();
+        let (mut done, mut times) = (Vec::new(), Vec::new());
+        let mut was_active = false;
+        for step in 0..36_000 {
+            let now = step as f32 * 100.0;
+            let act = life.update(now, false, true, false, true)
+                .or_else(|| life.active.filter(|_| !was_active).map(|(scene, _)| Act::Scene(scene)));
+            was_active = life.active();
+            if let Some(act) = act {
+                done.push(act);
+                times.push(now);
+            }
+        }
+        assert!(done.windows(3).all(|w| w[0] != w[1] && w[0] != w[2] && w[1] != w[2]), "{done:?}");
+        assert!(ACTS.iter().all(|act| done.contains(act)), "{done:?}");
+        let longest = times.windows(2).map(|w| w[1] - w[0]).fold(0.0, f32::max);
+        assert!(longest <= GAP + GAP_SPREAD as f32 + 9100.0, "{longest}");
+    }
+
+    #[test]
+    fn no_stroll_when_she_cannot_and_nothing_when_not_allowed() {
+        let mut life = Life::default();
+        assert!((0..500).all(|_| life.pick(true, false) != Act::Stroll));
+        let mut life = Life::default();
+        assert_eq!(life.update(60_000.0, false, false, false, true), None);
+        assert!(!life.active());
     }
 }

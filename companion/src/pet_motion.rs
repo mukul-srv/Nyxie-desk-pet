@@ -4,7 +4,7 @@ use std::sync::OnceLock;
 
 use tiny_skia::{FilterQuality, Pixmap, PixmapPaint, Transform};
 use crate::costume::Costume;
-use crate::pet_life::{Life, Scene};
+use crate::pet_life::{Act, Life, Scene};
 use crate::pet_rig::{Face, Pose as Sitting};
 
 const SOURCE: &str = "Nyxie's embedded design art";
@@ -187,6 +187,15 @@ fn draw_idle(
     appearance.costume.draw(layer, body.pre_translate(hx, hy), opacity);
 }
 
+/// A frame that stays the same until something happens.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Frame {
+    Sitting(Sitting),
+    Asleep,
+    /// Loaf or full stretch.
+    Resting,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Activity {
     Idle,
@@ -203,6 +212,8 @@ pub struct Motion {
     peek_at: Option<f32>,
     reaction: Option<(Reaction, f32)>,
     life: Life,
+    /// When her current stroll ends, and which way round the edge it goes.
+    stroll: (f32, f32),
 }
 
 impl Default for Motion {
@@ -214,6 +225,7 @@ impl Default for Motion {
             peek_at: None,
             reaction: None,
             life: Life::default(),
+            stroll: (0.0, 1.0),
         }
     }
 }
@@ -222,6 +234,7 @@ impl Motion {
     pub fn perform(&mut self, scene: Scene) {
         self.peek_at = None;
         self.reaction = None;
+        self.stroll.0 = 0.0;
         self.life.request(scene);
     }
 
@@ -229,15 +242,36 @@ impl Motion {
         self.life.active()
     }
 
-    pub fn update_life(&mut self, now: f32, interrupt: bool, ambient: bool) {
-        let ambient = ambient && !self.is_peeking(now) && !self.reacting(now);
-        self.life.update(now, interrupt, ambient);
+    pub fn update_life(&mut self, now: f32, interrupt: bool, ambient: bool, night: bool, can_stroll: bool) {
+        if interrupt {
+            self.stroll.0 = 0.0;
+        }
+        let ambient = ambient && !self.is_peeking(now) && !self.reacting(now) && !self.strolling(now);
+        match self.life.update(now, interrupt, ambient, night, can_stroll) {
+            Some(Act::Peek) => self.peek_at = Some(now),
+            Some(Act::Yawn) => self.reaction = Some((Reaction::Sleepy, now)),
+            Some(Act::Stroll) => {
+                let way = if self.life.random(2) == 0 { -1.0 } else { 1.0 };
+                self.stroll = (now + 3000.0 + self.life.random(5000) as f32, way);
+            }
+            _ => {}
+        }
+    }
+
+    pub fn strolling(&self, now: f32) -> bool {
+        now < self.stroll.0
+    }
+
+    /// 1 or -1 around the screen edge.
+    pub fn heading(&self, now: f32) -> f32 {
+        if self.strolling(now) { self.stroll.1 } else { 1.0 }
     }
 
     pub fn cancel_play(&mut self) {
         self.life.cancel();
         self.peek_at = None;
         self.reaction = None;
+        self.stroll.0 = 0.0;
     }
 
     pub fn update(&mut self, now: f32, sleepy: bool, walking: bool, voice_active: bool) {
@@ -268,12 +302,14 @@ impl Motion {
     pub fn start_peek(&mut self, now: f32) {
         self.life.cancel();
         self.reaction = None;
+        self.stroll.0 = 0.0;
         self.peek_at = Some(now);
     }
 
     pub fn react(&mut self, reaction: Reaction, now: f32) {
         self.life.cancel();
         self.peek_at = None;
+        self.stroll.0 = 0.0;
         self.reaction = Some((reaction, now));
     }
 
@@ -295,15 +331,18 @@ impl Motion {
         }
     }
 
-    /// The pose when only the sitting idle is on screen, so an unchanged frame can be skipped.
-    pub fn still(&self, now: f32, attention: &Attention, appearance: Appearance) -> Option<Sitting> {
-        (self.activity == Activity::Idle
-            && !self.life.active()
-            && !self.reacting(now)
-            && !self.is_peeking(now)
-            && !attention.active(now)
-            && !appearance.speaking)
-            .then(|| sitting(now, attention, appearance))
+    /// What is on screen when it can be told apart cheaply, so an unchanged frame can be skipped.
+    pub fn still(&self, now: f32, attention: &Attention, appearance: Appearance) -> Option<Frame> {
+        if self.reacting(now) || self.is_peeking(now) || attention.active(now) || appearance.speaking {
+            return None;
+        }
+        match self.activity {
+            _ if self.life.held(now) => Some(Frame::Resting),
+            _ if self.life.active() => None,
+            Activity::Idle => Some(Frame::Sitting(sitting(now, attention, appearance))),
+            Activity::Sleeping if now - self.changed_at >= 480.0 => Some(Frame::Asleep),
+            _ => None,
+        }
     }
 
     pub fn draw(
@@ -511,6 +550,12 @@ pub(crate) fn pose_sheet(costume: Costume) -> Pixmap {
         draw_pose(&mut sheet, pose, center, 154.0, false, costume, 1.0);
     }
     sheet
+}
+
+/// Crouched like a loaf, or in a full stretch.
+pub(crate) fn draw_rest(layer: &mut Pixmap, center: (f32, f32), size: f32, stretched: bool, costume: Costume, opacity: f32) {
+    let pose = if stretched { &poses().stretch } else { &poses().sleep[0] };
+    draw_pose(layer, pose, center, size, false, costume, opacity);
 }
 
 pub(crate) fn draw_nap(layer: &mut Pixmap, center: (f32, f32), size: f32, elapsed: f32, reduced: bool, costume: Costume) {
