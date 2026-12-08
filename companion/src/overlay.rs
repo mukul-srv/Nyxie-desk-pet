@@ -2018,6 +2018,11 @@ impl Pet {
         if now - self.last_checks > 1000.0 {
             self.last_checks = now;
             self.fs_hidden = fullscreen_app_active(self.hwnd);
+            // A monitor can be unplugged or resized: drop the cached rectangle.
+            if !self.dragging {
+                let (x, y) = self.anchor();
+                self.roam_monitor = Some(monitor_at(x.round() as i32, y.round() as i32));
+            }
             unsafe {
                 SetWindowPos(
                     self.hwnd,
