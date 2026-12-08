@@ -37,10 +37,17 @@ foreach ($item in $archives) {
     $archive = Join-Path $env:TEMP ($item.Name + '.tar.bz2')
     Write-Host "Downloading $($item.Name)..."
     Invoke-WebRequest -Uri $item.Url -OutFile $archive
-    & tar.exe -xjf $archive -C $modelRoot
+    # Extract aside and move into place, so an interrupted run is not mistaken for installed.
+    $staging = Join-Path $modelRoot '.staging'
+    if (Test-Path $staging) { Remove-Item -LiteralPath $staging -Recurse -Force }
+    New-Item -ItemType Directory -Path $staging | Out-Null
+    & tar.exe -xjf $archive -C $staging
     if ($LASTEXITCODE -ne 0) {
         throw "Could not extract $($item.Name)."
     }
+    if (Test-Path $destination) { Remove-Item -LiteralPath $destination -Recurse -Force }
+    Move-Item -LiteralPath (Join-Path $staging $item.Name) -Destination $destination
+    Remove-Item -LiteralPath $staging -Recurse -Force
     Remove-Item -LiteralPath $archive -Force
     if (-not (Test-Path (Join-Path $destination $item.Marker))) {
         throw "The extracted model is incomplete: $($item.Name)."
@@ -55,7 +62,8 @@ if (-not (Test-Path $speechDetector)) {
 
 $lexiconPath = Join-Path $modelRoot 'lexicon-en-us.txt'
 if (-not (Test-Path $lexiconPath)) {
-    Invoke-WebRequest -Uri 'https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/lexicon-en-us.txt' -OutFile $lexiconPath
+    Invoke-WebRequest -Uri 'https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/lexicon-en-us.txt' -OutFile "$lexiconPath.part"
+    Move-Item -LiteralPath "$lexiconPath.part" -Destination $lexiconPath
 }
 $nyxieLexiconPath = Join-Path $modelRoot 'nyxie-lexicon.txt'
 if (-not (Test-Path $nyxieLexiconPath)) {

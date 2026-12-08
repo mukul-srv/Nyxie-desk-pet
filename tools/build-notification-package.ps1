@@ -77,10 +77,10 @@ if (Test-Path $msix) { Remove-Item -LiteralPath $msix -Force }
 & $makeappx pack /d $stage /p $msix /nv
 if ($LASTEXITCODE -ne 0) { throw "MakeAppx failed with exit code $LASTEXITCODE." }
 
-$cert = Get-ChildItem Cert:\CurrentUser\My | Where-Object Subject -eq $publisher | Sort-Object NotAfter -Descending | Select-Object -First 1
+$cert = Get-ChildItem Cert:\CurrentUser\My | Where-Object { $_.Subject -eq $publisher -and $_.NotAfter -gt (Get-Date) } | Sort-Object NotAfter -Descending | Select-Object -First 1
 if (-not $cert) {
     $cert = New-SelfSignedCertificate -Type Custom -Subject $publisher -KeyAlgorithm RSA -KeyLength 2048 `
-        -KeyUsage DigitalSignature -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3') `
+        -KeyUsage DigitalSignature -KeyExportPolicy NonExportable -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3') `
         -CertStoreLocation Cert:\CurrentUser\My -NotAfter (Get-Date).AddYears(3)
 }
 $userTrusted = Get-ChildItem Cert:\CurrentUser\TrustedPeople | Where-Object Thumbprint -eq $cert.Thumbprint

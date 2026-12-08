@@ -25,7 +25,11 @@ foreach ($cert in $certificates) {
 foreach ($storeName in @('My', 'TrustedPeople', 'Root')) {
     $storePath = "Cert:\CurrentUser\$storeName"
     Get-ChildItem -LiteralPath $storePath | Where-Object Subject -eq $subject | ForEach-Object {
-        Remove-Item -LiteralPath $_.PSPath -Force
+        if ($storeName -eq 'My') {
+            Remove-Item -LiteralPath $_.PSPath -DeleteKey -Force
+        } else {
+            Remove-Item -LiteralPath $_.PSPath -Force
+        }
     }
 }
 Write-Host 'Removed Nyxie development signing certificates from the Windows user and Local Computer Trusted People stores.'

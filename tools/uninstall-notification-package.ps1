@@ -6,3 +6,4 @@ if ($package) {
 } else {
     Write-Host 'Nyxie notification listener package is not installed for this Windows user.'
 }
+Write-Host 'The development signing certificate is still trusted. To remove it too, run toolsemove-notification-signing-certificate.ps1'
