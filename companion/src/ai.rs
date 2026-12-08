@@ -2399,6 +2399,9 @@ fn staged_send_response(shared: &SharedRef, request: &str) -> Option<(String, Ve
     {
         let mut sh = shared.lock().ok()?;
         // Claude and Codex approvals are confirmed on the card only.
+        if sh.live.pending_approval.is_none() && matches!(request.trim_end_matches(['.', '!']).to_ascii_lowercase().as_str(), "send it" | "confirm") {
+            return Some(("Nothing is waiting to be confirmed, nyah.".into(), vec![]));
+        }
         sh.live.pending_approval.as_ref().filter(|a| a.action != crate::server::PendingAction::Approve)?;
         if answer.is_none() {
             // Moving on drops the send, so a later "send it" cannot fire it.
@@ -2407,7 +2410,7 @@ fn staged_send_response(shared: &SharedRef, request: &str) -> Option<(String, Ve
         }
     }
     Some(match crate::desktop::resolve_approval(shared, answer?) {
-        Ok(result) => (format!("Nyah, I {result}, Mukul :3"), vec!["confirmed action".into()]),
+        Ok(result) => (format!("Nyah, I {result}, Mukul :3"), vec![if answer == Some(true) { "confirmed action" } else { "cancelled action" }.into()]),
         Err(error) => (error, vec!["confirmed action failed".into()]),
     })
 }
