@@ -950,10 +950,13 @@ pub fn open_app_and_type(app: &str, text: &str) -> Result<String, String> {
 }
 
 /// After a WhatsApp draft opens, hold an Enter press until the user says "send it".
-pub fn stage_send(shared: &SharedRef, summary: String) -> bool {
+/// `known` is the WhatsApp window when the caller has it: while its message box
+/// has focus, Windows can report the embedded browser as the front window.
+pub fn stage_send(shared: &SharedRef, summary: String, known: Option<WindowTarget>) -> bool {
     use windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
-    let Some(target) = crate::win::target_for_hwnd(unsafe { GetForegroundWindow() } as isize)
-        .filter(|target| target.exe.to_ascii_lowercase().starts_with("whatsapp"))
+    let Some(target) = known
+        .or_else(|| crate::win::target_for_hwnd(unsafe { GetForegroundWindow() } as isize))
+        .filter(|target| target.exe.to_ascii_lowercase().starts_with("whatsapp") && target_is_foreground(target, false))
     else {
         return false;
     };
@@ -1375,7 +1378,10 @@ pub(crate) fn window_elements(
     target: &WindowTarget,
 ) -> Result<(ComApartment, Vec<windows::Win32::UI::Accessibility::IUIAutomationElement>), String> {
     use windows::Win32::Foundation::HWND;
-    use windows::Win32::UI::Accessibility::TreeScope_Descendants;
+    use windows::core::VARIANT;
+    use windows::Win32::UI::Accessibility::{
+        TreeScope_Descendants, UIA_ControlTypePropertyId, UIA_DocumentControlTypeId, UIA_ProcessIdPropertyId,
+    };
     use windows_sys::Win32::UI::WindowsAndMessaging::EnumChildWindows;
 
     unsafe extern "system" fn collect(hwnd: windows_sys::Win32::Foundation::HWND, list: isize) -> i32 {
@@ -1385,27 +1391,65 @@ pub(crate) fn window_elements(
     }
 
     let (com, automation, root) = window_automation(target)?;
-    let condition = unsafe { automation.CreateTrueCondition() }
-        .map_err(|_| "I couldn't read that app's controls.")?;
-    let below = |element: &windows::Win32::UI::Accessibility::IUIAutomationElement| {
-        let Ok(all) = (unsafe { element.FindAll(TreeScope_Descendants, &condition) }) else {
+    // The tree can reach into other apps (and their controls use up the limit
+    // below), so match only processes that own this window or one inside it.
+    // Store apps keep their content in a child window of a second process.
+    let mut children: Vec<isize> = Vec::new();
+    unsafe { EnumChildWindows(target.hwnd as _, Some(collect), &mut children as *mut _ as isize) };
+    let mut pids: Vec<u32> = std::iter::once(target.hwnd)
+        .chain(children.iter().copied())
+        .map(|hwnd| crate::win::window_pid(hwnd as windows_sys::Win32::Foundation::HWND))
+        .filter(|pid| *pid != 0)
+        .collect();
+    pids.sort_unstable();
+    pids.dedup();
+    let webviews = crate::win::webviews_of(&pids);
+    pids.extend(webviews.iter().copied());
+    let mut ours: Option<windows::Win32::UI::Accessibility::IUIAutomationCondition> = None;
+    for pid in pids {
+        let one = unsafe { automation.CreatePropertyCondition(UIA_ProcessIdPropertyId, &VARIANT::from(pid as i32)) };
+        ours = Some(
+            match ours {
+                Some(rest) => one.and_then(|one| unsafe { automation.CreateOrCondition(&rest, &one) }),
+                None => one,
+            }
+            .map_err(|_| "I couldn't read that app's controls.")?,
+        );
+    }
+    let ours = ours.ok_or("I couldn't read that app's controls.")?;
+    let below = |element: &windows::Win32::UI::Accessibility::IUIAutomationElement,
+                 condition: &windows::Win32::UI::Accessibility::IUIAutomationCondition| {
+        let Ok(all) = (unsafe { element.FindAll(TreeScope_Descendants, condition) }) else {
             return Vec::new();
         };
         (0..unsafe { all.Length() }.unwrap_or(0).min(3000))
             .filter_map(|index| unsafe { all.GetElement(index) }.ok())
             .collect::<Vec<_>>()
     };
-    let mut found = below(&root);
-    // A near-empty tree means the content lives in child windows.
-    if found.len() < 20 {
-        let mut children: Vec<isize> = Vec::new();
-        unsafe { EnumChildWindows(target.hwnd as _, Some(collect), &mut children as *mut _ as isize) };
-        // Nested child windows repeat each other's controls.
-        let mut seen: std::collections::HashSet<Vec<i32>> = found.iter().filter_map(runtime_id).collect();
-        for child in children {
-            if let Ok(element) = unsafe { automation.ElementFromHandle(HWND(child as *mut std::ffi::c_void)) } {
-                found.extend(below(&element).into_iter().filter(|e| runtime_id(e).is_none_or(|id| seen.insert(id))));
-            }
+    // An embedded-browser app: read its page directly. Walking the whole window
+    // also walks other apps and takes seconds.
+    if !webviews.is_empty() {
+        let document = unsafe {
+            automation.CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(UIA_DocumentControlTypeId.0))
+        }
+        .map_err(|_| "I couldn't read that app's controls.")?;
+        let page = children
+            .iter()
+            .filter_map(|child| unsafe { automation.ElementFromHandle(HWND(*child as *mut std::ffi::c_void)) }.ok())
+            .filter_map(|element| unsafe { element.FindFirst(TreeScope_Descendants, &document) }.ok())
+            .find(|page| unsafe { page.CurrentProcessId() }.is_ok_and(|pid| webviews.contains(&(pid as u32))));
+        if let Some(page) = page {
+            return Ok((com, below(&page, &ours)));
+        }
+    }
+    let mut found = below(&root, &ours);
+    // Some apps show their content only through child windows, which also
+    // repeat each other's controls.
+    let mut seen = std::collections::HashSet::new();
+    found.retain(|e| runtime_id(e).is_none_or(|id| seen.insert(id)));
+    for child in children {
+        if let Ok(element) = unsafe { automation.ElementFromHandle(HWND(child as *mut std::ffi::c_void)) } {
+            found.extend(below(&element, &ours).into_iter().filter(|e| runtime_id(e).is_none_or(|id| seen.insert(id))));
         }
     }
     Ok((com, found))
@@ -1753,6 +1797,41 @@ pub(crate) fn activate(target: &WindowTarget) -> Result<(), String> {
         // foreground transitions. Retry while the same verified app window is
         // alive; the caller still sends no input until this function succeeds.
         std::thread::sleep(Duration::from_millis(45));
+    }
+}
+
+/// A real left click on a control that offers no accessibility action. Refuses
+/// if another window covers it, and puts the pointer back.
+pub(crate) fn click_element(
+    element: &windows::Win32::UI::Accessibility::IUIAutomationElement,
+    target: &WindowTarget,
+) -> Result<(), String> {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{mouse_event, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetAncestor, GetCursorPos, SetCursorPos, WindowFromPoint, GA_ROOT};
+    let rect = unsafe { element.CurrentBoundingRectangle() }
+        .ok()
+        .filter(|r| r.right > r.left && r.bottom > r.top)
+        .ok_or("That control isn't on screen.")?;
+    let point = windows_sys::Win32::Foundation::POINT { x: (rect.left + rect.right) / 2, y: (rect.top + rect.bottom) / 2 };
+    unsafe {
+        let mut before = std::mem::zeroed();
+        if GetCursorPos(&mut before) == 0 {
+            return Err("I couldn't use the pointer.".into());
+        }
+        SetCursorPos(point.x, point.y);
+        let uncovered = target_is_foreground(target, false)
+            && GetAncestor(WindowFromPoint(point), GA_ROOT) == target.hwnd as windows_sys::Win32::Foundation::HWND;
+        if uncovered {
+            mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0);
+            mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0);
+            std::thread::sleep(Duration::from_millis(60));
+        }
+        SetCursorPos(before.x, before.y);
+        if uncovered {
+            Ok(())
+        } else {
+            Err("Another window covers that, so I didn't click.".into())
+        }
     }
 }
 

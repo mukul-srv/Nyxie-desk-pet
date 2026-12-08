@@ -39,9 +39,8 @@ pub fn window_pid(hwnd: HWND) -> u32 {
     pid
 }
 
-/// Lower-case exe file name (e.g. "code.exe") for a process id.
-/// Whether `ancestor` started `pid`, directly or through a few helpers.
-pub fn started_by(mut pid: u32, ancestor: u32) -> bool {
+/// Every running process and the one that started it.
+fn parents() -> std::collections::HashMap<u32, u32> {
     use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::System::Diagnostics::ToolHelp::{
         CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
@@ -50,7 +49,7 @@ pub fn started_by(mut pid: u32, ancestor: u32) -> bool {
     unsafe {
         let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
         if snapshot == INVALID_HANDLE_VALUE {
-            return false;
+            return parents;
         }
         let mut entry: PROCESSENTRY32W = std::mem::zeroed();
         entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
@@ -61,6 +60,22 @@ pub fn started_by(mut pid: u32, ancestor: u32) -> bool {
         }
         CloseHandle(snapshot);
     }
+    parents
+}
+
+/// Embedded-browser processes that any of `apps` started.
+pub fn webviews_of(apps: &[u32]) -> Vec<u32> {
+    parents()
+        .keys()
+        .copied()
+        .filter(|pid| exe_for_pid(*pid).is_some_and(|exe| exe.eq_ignore_ascii_case("msedgewebview2.exe")))
+        .filter(|pid| apps.iter().any(|app| started_by(*pid, *app)))
+        .collect()
+}
+
+/// Whether `ancestor` started `pid`, directly or through a few helpers.
+pub fn started_by(mut pid: u32, ancestor: u32) -> bool {
+    let parents = parents();
     for _ in 0..4 {
         match parents.get(&pid) {
             Some(&parent) if parent == ancestor => return true,
@@ -71,6 +86,7 @@ pub fn started_by(mut pid: u32, ancestor: u32) -> bool {
     false
 }
 
+/// Lower-case exe file name (e.g. "code.exe") for a process id.
 pub fn exe_for_pid(pid: u32) -> Option<String> {
     if pid == 0 {
         return None;
