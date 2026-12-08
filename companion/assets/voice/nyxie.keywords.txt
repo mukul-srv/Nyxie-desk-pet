@@ -1,0 +1,6 @@
+▁ N Y X I E :1.5 #0.25 @NYXIE
+▁ N I X I E :1.5 #0.25 @NIXIE
+▁ N Y X :1.5 #0.25 @NYX
+▁HE Y ▁ N Y X I E :1.5 #0.25 @HEY_NYXIE
+▁HE Y ▁ N I X I E :1.5 #0.25 @HEY_NIXIE
+▁HE Y ▁ N Y X :1.5 #0.25 @HEY_NYX
