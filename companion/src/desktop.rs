@@ -1060,10 +1060,11 @@ fn start_apps() -> Result<Catalog, String> {
                     id: id.to_owned(),
                 })
             }).collect();
-        if apps.is_empty() {
-            return Err("I couldn't read the Windows Start Menu catalog.".into());
-        }
+        // A failure is cached too, so it is not retried on every request.
         *guard = Some((Instant::now(), apps));
+    }
+    if guard.as_ref().is_some_and(|(_, apps)| apps.is_empty()) {
+        return Err("I couldn't read the Windows Start Menu catalog.".into());
     }
     Ok(guard)
 }

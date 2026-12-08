@@ -90,7 +90,8 @@ pub fn status() -> Value {
     }
 }
 
-/// Start Ollama only when a chat needs it, so it costs no memory otherwise.
+/// Start Ollama the first time a chat needs it. It then stays running and unloads
+/// the model by itself.
 fn wake_ollama() {
     use std::os::windows::process::CommandExt;
     if pulled_models().is_some() {
@@ -1456,7 +1457,7 @@ fn notification_reply_tokens(request: &str) -> String {
         .join(" ")
 }
 
-fn affirm_notification_prompt(request: &str) -> bool {
+pub(crate) fn affirm_notification_prompt(request: &str) -> bool {
     matches!(
         notification_reply_tokens(request).as_str(),
         "yes"
@@ -2214,14 +2215,17 @@ fn guess_answer(
     said: &str,
 ) -> Option<Result<(String, Vec<String>), String>> {
     use crate::guess::Reply;
-    let pending = {
+    let (pending, window) = {
         let mut sh = shared.lock().ok()?;
         let pending = sh.live.pending_guess.take()?;
         if !crate::guess::spoken() || pending.until < crate::server::unix_now() || awaiting_approval(&sh) {
             return None;
         }
-        pending
+        (pending, sh.live.last_foreground.as_ref().map(|target| target.hwnd))
     };
+    if crate::guess::reply(said) == Reply::Yes && pending.command.starts_with("click ") && window != pending.window {
+        return Some(Ok(("You switched windows, so I didn't click. Say it again.".into(), vec!["dropped a guess".into()])));
+    }
     let request = match crate::guess::reply(said) {
         Reply::Yes => pending.command,
         Reply::Model => pending.original,
@@ -2239,17 +2243,18 @@ fn offer_guess(shared: &SharedRef, request: &str) -> Option<(String, Vec<String>
     if !crate::guess::spoken() {
         return None;
     }
-    let mut contacts: Vec<String> = {
+    let (mut contacts, window): (Vec<String>, _) = {
         let sh = shared.lock().ok()?;
         if awaiting_approval(&sh) {
             return None;
         }
-        sh.store.prefs.whatsapp_contacts.keys().cloned().collect()
+        (sh.store.prefs.whatsapp_contacts.keys().cloned().collect(), sh.live.last_foreground.as_ref().map(|t| t.hwnd))
     };
     contacts.extend(crate::whatsapp::imported().into_keys());
     let now = win::local_now();
     let known = crate::guess::Known {
-        apps: crate::desktop::installed_app_names(),
+        // Listing apps can take seconds, so only when one could be named.
+        apps: if crate::guess::could_name_an_app(request) { crate::desktop::installed_app_names() } else { Vec::new() },
         contacts,
         profiles: crate::browser::BROWSERS
             .iter()
@@ -2259,7 +2264,7 @@ fn offer_guess(shared: &SharedRef, request: &str) -> Option<(String, Vec<String>
     };
     let command = crate::guess::spot(request, &known, |name| crate::control::sees(shared, name))?;
     let question = format!("Did you mean: {command}?");
-    shared.lock().ok()?.live.pending_guess = Some(crate::guess::Pending::new(command, request));
+    shared.lock().ok()?.live.pending_guess = Some(crate::guess::Pending::new(command, request, window));
     Some((question, vec!["asked about a guess".into()]))
 }
 

@@ -2,7 +2,7 @@
 //! voice transcripts only, and never allowed to add an approval or a Claude message.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// What the user means -> the ways the recognizer has written it.
 pub type Words = BTreeMap<String, Vec<String>>;
@@ -12,25 +12,54 @@ const MAX_VARIANTS: usize = 12;
 const MAX_CHARS: usize = 60;
 const WAKE_NAME: &str = "Nyxie";
 const APPROVALS: &[&str] = &["confirm", "cancel", "yes", "approve", "approval", "send", "do it", "bhej do", "tell claude"];
+/// A variant starting with one of these is a request, not a mishearing.
 const COMMAND_WORDS: &[&str] = &[
     "open", "click", "press", "type", "text", "message", "send", "confirm", "cancel", "yes", "no", "stop",
-    "remind", "close", "delete", "tell", "claude", "what", "not", "don't", "dont", "never",
+    "remind", "close", "delete", "tell", "claude", "what", "not", "don't", "dont", "never", "launch", "start",
+    "show", "search", "scroll", "play", "pause", "go", "set",
 ];
+/// Ambient chatter that must not be stored.
+const FILLER: &[&str] = &[
+    "yeah", "yep", "okay", "ok", "hello", "hi", "hey", "there", "um", "uh", "umm", "hmm", "so", "well", "thank",
+    "thanks", "you", "bye", "alright", "right", "oh", "ah",
+];
+
+/// Whether this alone would answer one of Nyxie's questions.
+fn answers(text: &str) -> bool {
+    crate::ai::affirm_notification_prompt(text) || crate::guess::reply(text) != crate::guess::Reply::Other
+}
+
+fn is_command(text: &str) -> bool {
+    let now = crate::commands::Now { date: "2026-01-01".into(), hour: 12, minute: 0 };
+    crate::commands::parse(text, &now).is_some()
+        || crate::control::parse(text).is_some()
+        || crate::feeds::parse(text).is_some()
+        || crate::intent::whatsapp_draft(text).is_some()
+}
 
 fn path() -> PathBuf {
     crate::store::path().with_file_name("heard.json")
 }
 
 pub fn learned() -> Words {
-    std::fs::read_to_string(path())
-        .ok()
-        .and_then(|text| serde_json::from_str(&text).ok())
-        .unwrap_or_default()
+    load(&path()).unwrap_or_default()
 }
 
-fn save(words: &Words) -> Result<(), &'static str> {
+/// A missing file is empty; a damaged one is an error, so it is never overwritten.
+fn load(path: &Path) -> Result<Words, &'static str> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => serde_json::from_str(&text).map_err(|_| "The learned words file is damaged, so I left it alone."),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Words::new()),
+        Err(_) => Err("Couldn't read the learned words."),
+    }
+}
+
+fn save(path: &Path, words: &Words) -> Result<(), &'static str> {
     let text = serde_json::to_string(words).map_err(|_| "Couldn't save the word.")?;
-    std::fs::write(path(), text).map_err(|_| "Couldn't save the word.")
+    let temporary = path.with_extension("tmp");
+    std::fs::write(&temporary, text)
+        .and_then(|()| std::fs::rename(&temporary, path))
+        .map_err(|_| "Couldn't save the word.")
 }
 
 fn spans(text: &str) -> Vec<(usize, usize)> {
@@ -77,7 +106,7 @@ pub fn check(meant: &str, words: &Words) -> Result<String, &'static str> {
     if normalize(meant).is_empty() || meant.chars().count() > MAX_CHARS || meant.chars().any(char::is_control) {
         return Err("Write one line of up to 60 characters.");
     }
-    if approvals(meant).iter().any(|&count| count > 0) {
+    if answers(meant) || approvals(meant).iter().any(|&count| count > 0) {
         return Err("Nyxie can't learn confirmation words or \"tell Claude\".");
     }
     let known = words.keys().any(|key| key.to_lowercase() == meant.to_lowercase());
@@ -96,13 +125,18 @@ fn add(words: &mut Words, meant: &str, heard: &[String]) -> Result<Vec<String>, 
         let parts = normalize(variant);
         let variant = parts.join(" ");
         let length = variant.chars().count();
-        let unsafe_variant = parts.is_empty()
-            || (length < 3 && meant != WAKE_NAME)
+        if parts.is_empty() {
+            continue;
+        }
+        let unsafe_variant = (length < 3 && meant != WAKE_NAME)
             || length > MAX_CHARS
             // A whole sentence is chatter, not the word.
             || parts.len() > target.len() + 3
             || parts == target
-            || parts.iter().all(|part| COMMAND_WORDS.contains(&part.as_str()))
+            || COMMAND_WORDS.contains(&parts[0].as_str())
+            || parts.iter().all(|part| FILLER.contains(&part.as_str()))
+            || answers(&variant)
+            || is_command(&variant)
             || approvals(&variant).iter().any(|&count| count > 0);
         if !unsafe_variant && !kept.contains(&variant) {
             kept.push(variant);
@@ -126,18 +160,22 @@ fn add(words: &mut Words, meant: &str, heard: &[String]) -> Result<Vec<String>, 
 }
 
 pub fn remember(meant: &str, heard: &[String]) -> Result<Vec<String>, &'static str> {
-    let mut words = learned();
+    remember_in(&path(), meant, heard)
+}
+
+fn remember_in(path: &Path, meant: &str, heard: &[String]) -> Result<Vec<String>, &'static str> {
+    let mut words = load(path)?;
     let kept = add(&mut words, meant, heard)?;
     if !kept.is_empty() {
-        save(&words)?;
+        save(path, &words)?;
     }
     Ok(kept)
 }
 
 pub fn forget(meant: &str) -> Result<(), &'static str> {
-    let mut words = learned();
+    let mut words = load(&path())?;
     words.remove(meant).ok_or("That word isn't saved.")?;
-    save(&words)
+    save(&path(), &words)
 }
 
 /// Replace learned whole words and phrases, longest first. The wake name is only
@@ -146,7 +184,7 @@ pub fn apply(text: &str, words: &Words) -> String {
     let mut patterns: Vec<(Vec<String>, &str)> = words
         .iter()
         .flat_map(|(meant, heard)| {
-            // Matching the meant text too keeps "Priya Sharma" from growing when "priya" is a variant.
+            // Matching the meant text too keeps "Sample Person" from growing when "sample" is a variant.
             heard.iter().chain([meant]).map(move |variant| (normalize(variant), meant.as_str()))
         })
         .filter(|(parts, _)| !parts.is_empty())
@@ -178,6 +216,12 @@ pub fn apply(text: &str, words: &Words) -> String {
     if approvals(&result).iter().zip(approvals(text)).any(|(&after, before)| after > before) {
         return text.to_owned();
     }
+    // Nor may a replacement answer a question with words the user did not say.
+    let after = normalize(&result);
+    let spoken_part: Vec<&String> = after.iter().skip_while(|word| matches!(word.as_str(), "hey" | "nyxie")).collect();
+    if answers(&result) && !normalize(text).iter().collect::<Vec<_>>().ends_with(&spoken_part) {
+        return text.to_owned();
+    }
     result
 }
 
@@ -192,13 +236,13 @@ mod tests {
     #[test]
     fn replaces_whole_words_longest_first() {
         let mut words = Words::new();
-        add(&mut words, "Zorawar", &heard(&["Zora war.", "zora"])).unwrap();
-        add(&mut words, "Priya Sharma", &heard(&["priya"])).unwrap();
-        assert_eq!(apply("Text ZORA WAR, hello", &words), "Text Zorawar, hello");
-        assert_eq!(apply("text zora hello", &words), "text Zorawar hello");
-        assert_eq!(apply("zorander is here", &words), "zorander is here");
-        assert_eq!(apply("call priya.", &words), "call Priya Sharma.");
-        assert_eq!(apply("call Priya Sharma", &words), "call Priya Sharma");
+        add(&mut words, "Foobar", &heard(&["Foo bar.", "fooba"])).unwrap();
+        add(&mut words, "Sample Person", &heard(&["sample"])).unwrap();
+        assert_eq!(apply("Text FOO BAR, hello", &words), "Text Foobar, hello");
+        assert_eq!(apply("text fooba hello", &words), "text Foobar hello");
+        assert_eq!(apply("foobarish is here", &words), "foobarish is here");
+        assert_eq!(apply("call sample.", &words), "call Sample Person.");
+        assert_eq!(apply("call Sample Person", &words), "call Sample Person");
     }
 
     #[test]
@@ -213,13 +257,13 @@ mod tests {
     fn rejects_unsafe_variants() {
         let mut words = Words::new();
         let bad = [
-            "ab", "Priya.", "Open", "click", "press", "type", "text", "message", "send", "confirm", "cancel",
+            "ab", "Testname.", "Open", "click", "press", "type", "text", "message", "send", "confirm", "cancel",
             "yes", "no", "stop", "remind", "close", "delete", "tell", "claude", "what", "yes please",
             "tell claude", "i was just talking to someone else",
         ];
-        assert!(add(&mut words, "Priya", &heard(&bad)).unwrap().is_empty());
+        assert!(add(&mut words, "Testname", &heard(&bad)).unwrap().is_empty());
         assert!(words.is_empty());
-        assert_eq!(add(&mut words, "Priya", &heard(&["pria", "Pria!"])).unwrap(), ["pria"]);
+        assert_eq!(add(&mut words, "Testname", &heard(&["testnim", "Testnim!"])).unwrap(), ["testnim"]);
     }
 
     #[test]
@@ -229,7 +273,7 @@ mod tests {
             "tell, claude", "two\nlines", long.as_str()] {
             assert!(check(bad, &Words::new()).is_err(), "{bad}");
         }
-        assert_eq!(check(" Yesha ", &Words::new()).unwrap(), "Yesha");
+        assert_eq!(check(" Yesfoo ", &Words::new()).unwrap(), "Yesfoo");
     }
 
     #[test]
@@ -246,15 +290,52 @@ mod tests {
     #[test]
     fn newest_meaning_wins_and_variants_are_capped() {
         let mut words = Words::new();
-        add(&mut words, "Mira", &heard(&["meera"])).unwrap();
-        add(&mut words, "Meera K", &heard(&["meera"])).unwrap();
-        assert_eq!(words.keys().collect::<Vec<_>>(), ["Meera K"]);
+        add(&mut words, "Alpha", &heard(&["alfa"])).unwrap();
+        add(&mut words, "Alfa K", &heard(&["alfa"])).unwrap();
+        assert_eq!(words.keys().collect::<Vec<_>>(), ["Alfa K"]);
         let many: Vec<String> = (0..20).map(|n| format!("variant{n}")).collect();
-        add(&mut words, "meera k", &many).unwrap();
-        assert_eq!(words["meera k"].len(), MAX_VARIANTS);
+        add(&mut words, "alfa k", &many).unwrap();
+        assert_eq!(words["alfa k"].len(), MAX_VARIANTS);
         for n in 0..MAX_ENTRIES {
             words.insert(format!("word{n}"), vec![]);
         }
         assert!(check("one more", &words).is_err());
+    }
+
+    #[test]
+    fn never_learns_something_that_answers_a_question() {
+        let affirmations = ["yes", "yeah", "yep", "sure", "okay", "ok", "haan", "han", "haan ji", "do it", "no", "just answer"];
+        let mut words = Words::new();
+        for word in affirmations {
+            assert!(check(word, &words).is_err(), "{word}");
+        }
+        assert!(add(&mut words, "Testname", &heard(&affirmations)).unwrap().is_empty());
+        words.insert("sure".into(), vec!["banana".into()]);
+        words.insert("it".into(), vec!["mango".into()]);
+        assert_eq!(apply("banana", &words), "banana");
+        assert_eq!(apply("do mango", &words), "do mango");
+        // A learned wake name in front of a real answer is still fine.
+        words.insert(WAKE_NAME.into(), vec!["nk".into()]);
+        assert_eq!(apply("nk yes", &words), "Nyxie yes");
+    }
+
+    #[test]
+    fn never_learns_a_command_or_chatter() {
+        let mut words = Words::new();
+        let bad = ["open notepad", "what time is it", "show my tasks", "go back", "new tab", "yeah", "hello there",
+            "um", "thank you"];
+        assert!(add(&mut words, "Testname", &heard(&bad)).unwrap().is_empty(), "{words:?}");
+    }
+
+    #[test]
+    fn writes_whole_files_and_leaves_a_damaged_one() {
+        let path = std::env::temp_dir().join(format!("nyxie-teach-test-{}.json", std::process::id()));
+        assert_eq!(remember_in(&path, "Testname", &heard(&["testnim"])).unwrap(), ["testnim"]);
+        assert_eq!(load(&path).unwrap()["Testname"], ["testnim"]);
+        assert!(!path.with_extension("tmp").exists());
+        std::fs::write(&path, "{not json").unwrap();
+        assert!(remember_in(&path, "Testname", &heard(&["testnum"])).is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "{not json");
+        std::fs::remove_file(&path).unwrap();
     }
 }

@@ -822,7 +822,9 @@ fn converse(
         }
 
         // The answer to "Which profile?" goes to chat even during a notification prompt.
-        let choosing = shared.lock().is_ok_and(|sh| sh.live.pending_profile.is_some());
+        let choosing = shared.lock().is_ok_and(|sh| {
+            sh.live.pending_profile.as_ref().is_some_and(|pending| pending.until >= crate::server::unix_now())
+        });
         let result = if notification_prompt && !choosing {
             // A "yes" here answers the notification, not an older guess.
             if let Ok(mut sh) = shared.lock() {

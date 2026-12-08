@@ -64,12 +64,14 @@ pub struct Pending {
     pub command: String,
     /// The words it was guessed from, for "just answer".
     pub original: String,
+    /// The app window a "click" guess was read from.
+    pub window: Option<isize>,
     pub until: u64,
 }
 
 impl Pending {
-    pub fn new(command: String, original: &str) -> Self {
-        Self { command, original: original.to_owned(), until: crate::server::unix_now() + ANSWER_SECONDS }
+    pub fn new(command: String, original: &str, window: Option<isize>) -> Self {
+        Self { command, original: original.to_owned(), window, until: crate::server::unix_now() + ANSWER_SECONDS }
     }
 }
 
@@ -101,6 +103,10 @@ fn tokens(text: &str) -> Vec<(&str, String)> {
         .filter(|word| !word.is_empty())
         .map(|word| (word, word.to_lowercase().replace('’', "'")))
         .collect()
+}
+
+pub fn could_name_an_app(heard: &str) -> bool {
+    tokens(heard).iter().any(|(_, word)| matches!(word.as_str(), "open" | "launch" | "show"))
 }
 
 /// What this PC actually has.
@@ -258,7 +264,7 @@ mod tests {
     fn known() -> Known {
         Known {
             apps: ["Notepad", "Calculator", "Google Chrome", "Paint"].map(String::from).to_vec(),
-            contacts: vec!["priya sharma".into(), "zorawar".into()],
+            contacts: vec!["sample person".into(), "foobar".into()],
             profiles: vec![("Chrome", vec!["Garden".into(), "Work Only".into()])],
             now: Now { date: "2026-12-08".into(), hour: 10, minute: 0 },
         }
@@ -281,7 +287,7 @@ mod tests {
             ("okay hello what did i miss", "show unread notifications"),
             ("hello remind me to stretch in 20 minutes nyxie yes", "remind me to stretch in 20 minutes"),
             ("hello there click five", "click five"),
-            ("hello text Priya Sharma running late", "open WhatsApp and text priya sharma running late"),
+            ("hello text Sample Person running late", "open WhatsApp and text sample person running late"),
         ] {
             assert_eq!(guess(heard).as_deref(), Some(command), "{heard}");
         }
@@ -301,7 +307,7 @@ mod tests {
             assert!(crate::feeds::parse(command).is_some(), "{command}");
         }
         assert!(crate::control::parse("click five").is_some());
-        assert!(crate::intent::whatsapp_draft("open WhatsApp and text priya sharma running late").flatten().is_some());
+        assert!(crate::intent::whatsapp_draft("open WhatsApp and text sample person running late").flatten().is_some());
     }
 
     #[test]
@@ -326,7 +332,7 @@ mod tests {
     fn never_guesses_refused_requests() {
         for heard in [
             "hello tell claude open notepad",
-            "hello text zorawar send it",
+            "hello text foobar send it",
             "open notepad and confirm",
             "hello approve open notepad",
             "hello cancel open notepad",
