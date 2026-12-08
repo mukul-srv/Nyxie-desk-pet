@@ -41,7 +41,7 @@ fn compact(text: &str) -> String {
         .collect()
 }
 
-fn edit_distance(left: &str, right: &str) -> usize {
+pub(crate) fn edit_distance(left: &str, right: &str) -> usize {
     let right = right.chars().collect::<Vec<_>>();
     let mut previous = (0..=right.len()).collect::<Vec<_>>();
     for (row, a) in left.chars().enumerate() {

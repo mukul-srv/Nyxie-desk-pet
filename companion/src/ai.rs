@@ -2450,22 +2450,27 @@ fn chat_turn(
         let Some((recipient, message)) = draft else {
             return Ok(("Say “open WhatsApp and text” followed by the contact name and your message, nyah.".into(), vec![]));
         };
+        // Speech recognition writes a lone "hi" as "high".
+        let message = if message.trim_end_matches(['.', '!', '?']).eq_ignore_ascii_case("high") { "hi" } else { message };
         let saved = shared.lock().map(|sh| sh.store.prefs.whatsapp_contacts.clone()).unwrap_or_default();
         use crate::whatsapp::Who;
         let (name, message, opened) = match crate::whatsapp::who(&saved, &crate::whatsapp::imported(), recipient, message) {
             Who::Number { name, number, message } => {
                 let opened = crate::desktop::open_whatsapp_draft(&number, &message);
-                (name, message, opened)
+                (name, message, opened.map(|()| None))
             }
             Who::Several(names) => {
                 return Ok((format!("Which one: {}? Say the full name, nyah.", names.join(", ")), vec![]));
             }
             // Not in any list: let WhatsApp's own search find the chat.
-            Who::Unknown => (recipient.to_owned(), message.to_owned(), crate::whatsapp::draft_by_search(recipient, message)),
+            Who::Unknown => match crate::whatsapp::draft_by_search(recipient, message) {
+                Ok((found, window)) => (found, message.to_owned(), Ok(Some(window))),
+                Err(error) => (recipient.to_owned(), message.to_owned(), Err(error)),
+            },
         };
         return Ok(match opened {
-            Ok(()) => {
-                let staged = crate::desktop::stage_send(shared, format!("Send to {name}: {message}"));
+            Ok(window) => {
+                let staged = crate::desktop::stage_send(shared, format!("Send to {name}: {message}"), window);
                 let next = if staged { "Check the name at the top of the chat, then say “send it” or “cancel”" } else { "Review it there and press Send" };
                 (format!("I opened WhatsApp for {name} with your draft. {next}, Mukul :3"), vec!["open WhatsApp draft".into()])
             }

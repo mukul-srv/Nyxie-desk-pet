@@ -201,7 +201,7 @@ fn clickable(element: &IUIAutomationElement) -> bool {
         && unsafe { element.CurrentIsOffscreen() }.is_ok_and(|off| off.0 == 0)
 }
 
-fn activate_control(element: &IUIAutomationElement) -> Result<(), String> {
+pub(crate) fn activate_control(element: &IUIAutomationElement) -> Result<(), String> {
     let failed = |_| "That control didn't respond.".to_string();
     unsafe {
         if let Ok(p) = element.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId) {
