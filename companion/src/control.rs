@@ -9,10 +9,10 @@ use windows::Win32::UI::Accessibility::{
     UIA_HyperlinkControlTypeId, UIA_InvokePatternId, UIA_ListItemControlTypeId,
     UIA_MenuItemControlTypeId, UIA_RadioButtonControlTypeId, UIA_SelectionItemPatternId,
     UIA_SplitButtonControlTypeId, UIA_TabItemControlTypeId, UIA_TogglePatternId,
-    UIA_TreeItemControlTypeId,
+    UIA_TreeItemControlTypeId, UIA_CONTROLTYPE_ID,
 };
 
-use crate::desktop::{activate, runtime_id, target_is_foreground, window_elements};
+use crate::desktop::{activate, runtime_id, target_is_foreground, window_elements_of};
 use crate::server::{PendingAction, PendingApproval, SharedRef};
 use crate::win::WindowTarget;
 
@@ -191,16 +191,11 @@ fn stage(shared: &SharedRef, summary: String, target: WindowTarget, runtime_id: 
     Ok(Outcome::Waiting(reply))
 }
 
-fn clickable(element: &IUIAutomationElement) -> bool {
-    let kinds = [
-        UIA_ButtonControlTypeId, UIA_CheckBoxControlTypeId, UIA_HyperlinkControlTypeId,
-        UIA_ListItemControlTypeId, UIA_MenuItemControlTypeId, UIA_RadioButtonControlTypeId,
-        UIA_SplitButtonControlTypeId, UIA_TabItemControlTypeId, UIA_TreeItemControlTypeId,
-    ];
-    unsafe { element.CurrentControlType() }.is_ok_and(|kind| kinds.contains(&kind))
-        && unsafe { element.CurrentIsEnabled() }.is_ok_and(|on| on.0 != 0)
-        && unsafe { element.CurrentIsOffscreen() }.is_ok_and(|off| off.0 == 0)
-}
+const CLICKABLE: &[UIA_CONTROLTYPE_ID] = &[
+    UIA_ButtonControlTypeId, UIA_CheckBoxControlTypeId, UIA_HyperlinkControlTypeId,
+    UIA_ListItemControlTypeId, UIA_MenuItemControlTypeId, UIA_RadioButtonControlTypeId,
+    UIA_SplitButtonControlTypeId, UIA_TabItemControlTypeId, UIA_TreeItemControlTypeId,
+];
 
 pub(crate) fn activate_control(element: &IUIAutomationElement) -> Result<(), String> {
     let failed = |_| "That control didn't respond.".to_string();
@@ -221,11 +216,11 @@ pub(crate) fn activate_control(element: &IUIAutomationElement) -> Result<(), Str
 
 /// Visible clickable controls with their names.
 fn controls(target: &WindowTarget, mut keep: impl FnMut(&IUIAutomationElement, String)) -> Result<crate::desktop::ComApartment, String> {
-    let (com, all) = window_elements(target)?;
+    let (com, all) = window_elements_of(target, CLICKABLE)?;
     for element in all {
         // Hidden controls (a window's system menu) have no area on screen.
         let shown = unsafe { element.CurrentBoundingRectangle() }.is_ok_and(|r| r.right > r.left && r.bottom > r.top);
-        if !shown || !clickable(&element) {
+        if !shown || !unsafe { element.CurrentIsEnabled() }.is_ok_and(|on| on.0 != 0) {
             continue;
         }
         let Ok(name) = (unsafe { element.CurrentName() }) else { continue };
@@ -244,11 +239,10 @@ pub fn sees(shared: &SharedRef, wanted: &str) -> bool {
     controls(&target, |_, name| matches += usize::from(rank(&name, wanted) == Some(0) && !risky(&name))).is_ok() && matches == 1
 }
 
-pub fn click(shared: &SharedRef, wanted: &str) -> Result<Outcome, String> {
-    let target = front_target(shared)?;
+/// The best-ranked controls for a name.
+fn matching(target: &WindowTarget, wanted: &str) -> Result<(crate::desktop::ComApartment, Vec<(u8, String, IUIAutomationElement)>), String> {
     let mut best: Vec<(u8, String, IUIAutomationElement)> = Vec::new();
-    // The apartment must outlive the elements, so it is bound before they are used.
-    let _com = controls(&target, |element, name| {
+    let com = controls(target, |element, name| {
         let Some(score) = rank(&name, wanted) else { return };
         if best.first().is_some_and(|(held, ..)| score > *held) {
             return;
@@ -258,6 +252,38 @@ pub fn click(shared: &SharedRef, wanted: &str) -> Result<Outcome, String> {
         }
         best.push((score, name, element.clone()));
     })?;
+    Ok((com, best))
+}
+
+/// A tab, or an item that is already selected: clicking it does little, so a
+/// button with the same name wins (Chrome's "New Tab", Settings' "System").
+fn passive(element: &IUIAutomationElement) -> bool {
+    unsafe {
+        element.CurrentControlType().is_ok_and(|kind| kind == UIA_TabItemControlTypeId)
+            || element
+                .GetCurrentPatternAs::<IUIAutomationSelectionItemPattern>(UIA_SelectionItemPatternId)
+                .and_then(|p| p.CurrentIsSelected())
+                .is_ok_and(|selected| selected.0 != 0)
+    }
+}
+
+pub fn click(shared: &SharedRef, wanted: &str) -> Result<Outcome, String> {
+    let target = front_target(shared)?;
+    // Chromium builds its accessibility tree on first request, and a page or a
+    // Store app just brought forward fills in late, so look again before giving up.
+    let mut found = matching(&target, wanted);
+    for _ in 0..2 {
+        if found.as_ref().is_ok_and(|(_, best)| !best.is_empty()) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(400));
+        found = matching(&target, wanted);
+    }
+    // The apartment must outlive the elements, so it is bound before they are used.
+    let (_com, mut best) = found?;
+    if best.len() > 1 && best.iter().any(|(.., element)| !passive(element)) {
+        best.retain(|(.., element)| !passive(element));
+    }
     let result = match best.as_slice() {
         [] => Err(format!("I can't see anything called “{wanted}” in {}.", target.title)),
         [(_, name, element)] => {
