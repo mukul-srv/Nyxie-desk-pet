@@ -3,7 +3,7 @@ name: checks
 # Advisory checks. Only the jobs whose files changed run; docs-only changes run nothing.
 on:
   pull_request:
-    paths-ignore: ["**.md", "vault/**", "docs/**"]
+    paths-ignore: ["**.md", "docs/**"]
   push:
     branches: [main] # keeps the build cache warm for later pull requests
     paths: ["companion/**", "design/**", ".github/workflows/checks.yml"]
