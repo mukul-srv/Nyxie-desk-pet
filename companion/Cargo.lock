@@ -1919,7 +1919,7 @@ dependencies = [
 
 [[package]]
 name = "nyxie"
-version = "0.5.62"
+version = "0.5.63"
 dependencies = [
  "base64 0.22.1",
  "cpal",

@@ -1,6 +1,6 @@
 [package]
 name = "nyxie"
-version = "0.5.62"
+version = "0.5.63"
 edition = "2021"
 description = "Nyxie: animated desktop pet and local task helper"
 
