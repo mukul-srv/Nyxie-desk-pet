@@ -3,7 +3,9 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HWND, LPARAM, SYSTEMTIME};
+use windows_sys::Win32::Foundation::{
+    CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HWND, LPARAM, SYSTEMTIME,
+};
 use windows_sys::Win32::System::SystemInformation::{GetLocalTime, GetTickCount};
 use windows_sys::Win32::System::Threading::{
     CreateMutexW, OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
@@ -11,7 +13,8 @@ use windows_sys::Win32::System::Threading::{
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetForegroundWindow, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId,
+    EnumWindows, GetForegroundWindow, GetWindowTextLengthW, GetWindowTextW,
+    GetWindowThreadProcessId, IsWindowVisible,
 };
 
 fn wide(s: &str) -> Vec<u16> {
@@ -58,17 +61,28 @@ pub fn exe_for_pid(pid: u32) -> Option<String> {
     }
 }
 
+#[derive(Clone, Debug)]
+pub struct WindowTarget {
+    pub hwnd: isize,
+    pub exe: String,
+    pub title: String,
+}
+
 /// pid -> exe cache so window enumeration stays cheap.
 pub struct ExeCache {
     map: HashMap<u32, Option<String>>,
     cleared: Instant,
-    /// Last foreground window that wasn't Bell itself.
-    last_other: Option<(String, String)>,
+    /// Last foreground window outside Nyxie, used only for explicit user actions.
+    last_other: Option<WindowTarget>,
 }
 
 impl ExeCache {
     pub fn new() -> Self {
-        Self { map: HashMap::new(), cleared: Instant::now(), last_other: None }
+        Self {
+            map: HashMap::new(),
+            cleared: Instant::now(),
+            last_other: None,
+        }
     }
 
     pub fn get(&mut self, pid: u32) -> Option<String> {
@@ -76,7 +90,14 @@ impl ExeCache {
             self.map.clear();
             self.cleared = Instant::now();
         }
-        self.map.entry(pid).or_insert_with(|| exe_for_pid(pid)).clone()
+        self.map
+            .entry(pid)
+            .or_insert_with(|| exe_for_pid(pid))
+            .clone()
+    }
+
+    pub fn last_other(&self) -> Option<WindowTarget> {
+        self.last_other.clone()
     }
 }
 
@@ -87,14 +108,65 @@ pub fn foreground(cache: &mut ExeCache) -> Option<(String, String)> {
         return None;
     }
     let pid = window_pid(hwnd);
-    // Clicking the desktop pet focuses Bell; that's not "what you're doing".
+    // Clicking Nyxie focuses the overlay; that's not "what you're doing".
     if pid == std::process::id() {
-        return cache.last_other.clone();
+        return cache
+            .last_other
+            .as_ref()
+            .map(|w| (w.exe.clone(), w.title.clone()));
     }
     let exe = cache.get(pid)?;
-    let r = (exe, window_title(hwnd));
-    cache.last_other = Some(r.clone());
-    Some(r)
+    let title = window_title(hwnd);
+    cache.last_other = Some(WindowTarget {
+        hwnd: hwnd as isize,
+        exe: exe.clone(),
+        title: title.clone(),
+    });
+    Some((exe, title))
+}
+
+/// Resolve a top-level HWND to a stable app target.
+pub fn target_for_hwnd(hwnd: isize) -> Option<WindowTarget> {
+    if hwnd == 0 {
+        return None;
+    }
+    let hwnd = hwnd as HWND;
+    let title = window_title(hwnd);
+    let exe = exe_for_pid(window_pid(hwnd))?;
+    (!title.is_empty()).then_some(WindowTarget {
+        hwnd: hwnd as isize,
+        exe,
+        title,
+    })
+}
+
+/// Visible titled top-level windows on the desktop.
+pub fn visible_windows() -> Vec<WindowTarget> {
+    struct Ctx {
+        out: Vec<WindowTarget>,
+    }
+
+    unsafe extern "system" fn cb(hwnd: HWND, lparam: LPARAM) -> i32 {
+        let ctx = &mut *(lparam as *mut Ctx);
+        if IsWindowVisible(hwnd) != 0 {
+            if let Some(target) = target_for_hwnd(hwnd as isize) {
+                ctx.out.push(target);
+            }
+        }
+        1
+    }
+
+    let mut ctx = Ctx { out: Vec::new() };
+    unsafe { EnumWindows(Some(cb), &mut ctx as *mut Ctx as LPARAM) };
+    ctx.out
+}
+
+/// Visible top-level windows owned by one process id.
+pub fn windows_for_pid(pid: u32) -> Vec<WindowTarget> {
+    visible_windows()
+        .into_iter()
+        .filter(|target| window_pid(target.hwnd as HWND) == pid)
+        .collect()
 }
 
 /// Titles of all top-level windows (including hidden ones) owned by `exe_name`.
@@ -118,15 +190,31 @@ pub fn titles_for_exe(exe_name: &str, cache: &mut ExeCache) -> Vec<String> {
         1 // continue
     }
 
-    let mut ctx = Ctx { exe: exe_name, cache, out: Vec::new() };
+    let mut ctx = Ctx {
+        exe: exe_name,
+        cache,
+        out: Vec::new(),
+    };
     unsafe { EnumWindows(Some(cb), &mut ctx as *mut Ctx as LPARAM) };
     ctx.out
+}
+
+/// Visible top-level windows owned by an executable, with stable targets for
+/// explicit, user-requested keyboard input.
+pub fn windows_for_exe(exe_name: &str) -> Vec<WindowTarget> {
+    visible_windows()
+        .into_iter()
+        .filter(|target| target.exe.eq_ignore_ascii_case(exe_name))
+        .collect()
 }
 
 /// Milliseconds since the last keyboard/mouse input.
 pub fn idle_ms() -> u64 {
     unsafe {
-        let mut lii = LASTINPUTINFO { cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
+        let mut lii = LASTINPUTINFO {
+            cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32,
+            dwTime: 0,
+        };
         if GetLastInputInfo(&mut lii) == 0 {
             return 0;
         }
@@ -139,7 +227,10 @@ pub fn local_hour_and_day() -> (u32, u32) {
     unsafe {
         let mut st: SYSTEMTIME = std::mem::zeroed();
         GetLocalTime(&mut st);
-        (st.wHour as u32, st.wYear as u32 * 10000 + st.wMonth as u32 * 100 + st.wDay as u32)
+        (
+            st.wHour as u32,
+            st.wYear as u32 * 10000 + st.wMonth as u32 * 100 + st.wDay as u32,
+        )
     }
 }
 
