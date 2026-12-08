@@ -493,6 +493,20 @@ fn run_wake_listener(
         if last_conversation.elapsed() >= SPEECH_IDLE {
             speech.idle();
         }
+        let lesson = shared.lock().ok().and_then(|sh| sh.live.teach.clone());
+        if let Some((meant, until)) = lesson {
+            if until >= crate::server::unix_now() {
+                teach(shared, tx, &kws, &kws_stream, models, &mut speech, &rx, resampler.as_ref(), wake_noise_floor, &meant);
+                last_conversation = Instant::now();
+                kws.reset(&kws_stream);
+                wake_preroll.clear();
+                wake_audio_active = false;
+                set_status(shared, "wake_listening");
+            }
+            if let Ok(mut sh) = shared.lock() {
+                sh.live.teach = None;
+            }
+        }
         // A bubble is easy to miss, so say reminders out loud too.
         let reminder = shared.lock().ok().and_then(|mut sh| sh.live.spoken_reminder.take());
         if let Some(text) = reminder.filter(|_| spoken_replies(shared)) {
@@ -619,21 +633,13 @@ fn active_notification_prompt(shared: &SharedRef) -> Option<(u64, u64)> {
     }
 }
 
-fn converse(
+fn load_recognizer(
     shared: &SharedRef,
     tx: &mpsc::Sender<AppEvent>,
-    kws: &KeywordSpotter,
-    kws_stream: &sherpa_onnx::OnlineStream,
     models: &VoiceModels,
     speech: &mut SpeechSession,
     rx: &Receiver<Vec<f32>>,
-    resampler: Option<&LinearResampler>,
-    history: &mut Vec<Value>,
-    initial_audio: &mut VecDeque<Vec<f32>>,
-    ambient_rms: f32,
-    mut notification_prompt: bool,
 ) -> bool {
-    set_status(shared, "listening");
     let language = shared.lock().map(|sh| sh.store.prefs.speech_language).unwrap_or_default();
     if speech.recognizer.as_ref().is_none_or(|(loaded, _)| *loaded != language) {
         speech.recognizer = None;
@@ -651,6 +657,87 @@ fn converse(
                 return false;
             }
         }
+    }
+    true
+}
+
+/// Hear a word three times and save how the recognizer wrote it. Nothing heard
+/// here is routed as a command.
+fn teach(
+    shared: &SharedRef,
+    tx: &mpsc::Sender<AppEvent>,
+    kws: &KeywordSpotter,
+    kws_stream: &sherpa_onnx::OnlineStream,
+    models: &VoiceModels,
+    speech: &mut SpeechSession,
+    rx: &Receiver<Vec<f32>>,
+    resampler: Option<&LinearResampler>,
+    ambient_rms: f32,
+    meant: &str,
+) {
+    if !load_recognizer(shared, tx, models, speech, rx) {
+        return;
+    }
+    if spoken_replies(shared) && speech.tts.is_none() {
+        speech.tts = create_tts(models).ok();
+    }
+    let say = |bubble: String, spoken: &str, tts: Option<&OfflineTts>| {
+        let _ = tx.send(AppEvent::Say(bubble));
+        if let Some(tts) = tts.filter(|_| spoken_replies(shared)) {
+            set_status(shared, "speaking");
+            if let Err(error) = speak(&crate::hindi::for_voice(spoken), "", tts, rx, resampler, kws, kws_stream) {
+                crate::log(&format!("local speech output failed: {error}"));
+            }
+        }
+    };
+    let mut heard = Vec::new();
+    for turn in 1..=3 {
+        let spoken = if turn == 1 { format!("Say {meant}, one time now.") } else { "Again.".into() };
+        say(format!("Say “{meant}” ({turn} of 3)"), &spoken, speech.tts.as_ref());
+        // Her own prompt, and anything said before it, is not the answer.
+        while rx.try_recv().is_ok() {}
+        set_status(shared, "listening");
+        let Some((_, recognizer)) = speech.recognizer.as_ref() else { return };
+        let Some(transcript) = recognize_utterance(
+            shared, recognizer, speech.vad.as_ref(), rx, resampler, &mut VecDeque::new(),
+            Duration::from_secs(12), ambient_rms,
+        ) else {
+            break;
+        };
+        heard.push(transcript);
+    }
+    // The server edits the same file while holding this lock.
+    let result = {
+        let _guard = shared.lock();
+        crate::teach::remember(meant, &heard)
+    };
+    let reply = match result {
+        _ if heard.is_empty() => "I didn't hear it, so I learned nothing.".into(),
+        Ok(kept) if kept.is_empty() => "Nothing new to learn from that.".into(),
+        Ok(kept) => format!("Learned. “{}” now means {meant}.", kept.join("”, “")),
+        Err(error) => error.to_string(),
+    };
+    set_status(shared, "wake_listening");
+    say(reply.clone(), &reply, speech.tts.as_ref());
+}
+
+fn converse(
+    shared: &SharedRef,
+    tx: &mpsc::Sender<AppEvent>,
+    kws: &KeywordSpotter,
+    kws_stream: &sherpa_onnx::OnlineStream,
+    models: &VoiceModels,
+    speech: &mut SpeechSession,
+    rx: &Receiver<Vec<f32>>,
+    resampler: Option<&LinearResampler>,
+    history: &mut Vec<Value>,
+    initial_audio: &mut VecDeque<Vec<f32>>,
+    ambient_rms: f32,
+    mut notification_prompt: bool,
+) -> bool {
+    set_status(shared, "listening");
+    if !load_recognizer(shared, tx, models, speech, rx) {
+        return false;
     }
     let (_, recognizer) = speech.recognizer.as_ref().unwrap();
     let mut first_turn = true;
@@ -688,6 +775,7 @@ fn converse(
         if transcript.is_empty() {
             return heard_request;
         }
+        let transcript = crate::teach::apply(&transcript, &crate::teach::learned());
         // Right after the wake word, its tail is often transcribed as words.
         let transcript = if prompt { after_wake_echo(&transcript).to_string() } else { transcript };
         if transcript.is_empty() || is_wake_name(&transcript) {
