@@ -1,4 +1,5 @@
 companion/target/
+companion/dist/
 firmware/.pio/
 firmware/.vscode/
 *.log
@@ -8,3 +9,5 @@ vault/Voice/.obsidian/workspace*.json
 vault/**/.trash/
 .scratch/
 voice-rvc/models/
+training/nyxie/.venv/
+training/nyxie/output/
