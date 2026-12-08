@@ -754,7 +754,7 @@ fn converse(
             Err(error) => {
                 crate::log(&format!("voice chat failed: {error}"));
                 (
-                    format!("I heard “{transcript}”. That isn't a command I know, and Ollama isn't running, nyah."),
+                    format!("I heard “{transcript}”. That isn't a command I know, and I couldn't reach Ollama, nyah."),
                     false,
                     false,
                 )

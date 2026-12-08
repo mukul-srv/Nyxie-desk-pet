@@ -90,6 +90,32 @@ pub fn status() -> Value {
     }
 }
 
+/// Start Ollama only when a chat needs it, so it costs no memory otherwise.
+fn wake_ollama() {
+    use std::os::windows::process::CommandExt;
+    if pulled_models().is_some() {
+        return;
+    }
+    let installed = std::env::var_os("LOCALAPPDATA")
+        .map(|dir| std::path::PathBuf::from(dir).join("Programs").join("Ollama").join("ollama.exe"))
+        .filter(|path| path.is_file());
+    let started = std::process::Command::new(installed.unwrap_or_else(|| "ollama".into()))
+        .arg("serve")
+        .creation_flags(0x0800_0000) // no console window
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn();
+    if started.is_err() {
+        return;
+    }
+    crate::log("starting Ollama for a chat");
+    let deadline = std::time::Instant::now() + Duration::from_secs(20);
+    while std::time::Instant::now() < deadline && pulled_models().is_none() {
+        std::thread::sleep(Duration::from_millis(300));
+    }
+}
+
 fn ollama_chat(
     messages: &[Value],
     tools: Option<&Value>,
@@ -2183,6 +2209,7 @@ pub fn chat(
             json!({"role":"system", "content":format!("You are Nyxie, a friendly desktop cat. Answer the standalone knowledge question briefly in {language}. If you are unsure, say so. Do not claim to take any action." )}),
             json!({"role":"user", "content":crate::intent::command_body_raw(last_user)}),
         ];
+        wake_ollama();
         let answer = ollama_chat(&messages, None, None)?;
         let message = &answer["message"];
         let text = message["content"].as_str().unwrap_or("").trim();
@@ -2691,6 +2718,7 @@ fn chat_turn(
     let mut did = Vec::new();
     let mut tool_failure: Option<String> = None;
     for _ in 0..3 {
+        wake_ollama();
         let v = ollama_chat(&msgs, Some(&tools), None)?;
         let msg = v["message"].clone();
         let calls = msg["tool_calls"].as_array().cloned().unwrap_or_default();
