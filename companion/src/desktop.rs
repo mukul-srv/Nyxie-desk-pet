@@ -1501,10 +1501,20 @@ pub(crate) fn window_automation(
 pub(crate) fn window_elements(
     target: &WindowTarget,
 ) -> Result<(ComApartment, Vec<windows::Win32::UI::Accessibility::IUIAutomationElement>), String> {
+    window_elements_of(target, &[])
+}
+
+/// With `kinds`, only on-screen controls of those types. A browser lists its page
+/// before its tab strip, so unfiltered a long page uses up the limit below.
+pub(crate) fn window_elements_of(
+    target: &WindowTarget,
+    kinds: &[windows::Win32::UI::Accessibility::UIA_CONTROLTYPE_ID],
+) -> Result<(ComApartment, Vec<windows::Win32::UI::Accessibility::IUIAutomationElement>), String> {
     use windows::Win32::Foundation::HWND;
     use windows::core::VARIANT;
     use windows::Win32::UI::Accessibility::{
-        TreeScope_Descendants, UIA_ControlTypePropertyId, UIA_DocumentControlTypeId, UIA_ProcessIdPropertyId,
+        TreeScope_Descendants, UIA_ControlTypePropertyId, UIA_DocumentControlTypeId, UIA_IsOffscreenPropertyId,
+        UIA_ProcessIdPropertyId,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::EnumChildWindows;
 
@@ -1540,7 +1550,27 @@ pub(crate) fn window_elements(
             .map_err(|_| "I couldn't read that app's controls.")?,
         );
     }
-    let ours = ours.ok_or("I couldn't read that app's controls.")?;
+    let mut ours = ours.ok_or("I couldn't read that app's controls.")?;
+    let mut wanted_kind: Option<windows::Win32::UI::Accessibility::IUIAutomationCondition> = None;
+    for kind in kinds {
+        let one = unsafe { automation.CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(kind.0)) };
+        wanted_kind = Some(
+            match wanted_kind {
+                Some(rest) => one.and_then(|one| unsafe { automation.CreateOrCondition(&rest, &one) }),
+                None => one,
+            }
+            .map_err(|_| "I couldn't read that app's controls.")?,
+        );
+    }
+    if let Some(kind) = wanted_kind {
+        ours = unsafe {
+            automation
+                .CreatePropertyCondition(UIA_IsOffscreenPropertyId, &VARIANT::from(false))
+                .and_then(|shown| automation.CreateAndCondition(&shown, &kind))
+                .and_then(|kind| automation.CreateAndCondition(&ours, &kind))
+        }
+        .map_err(|_| "I couldn't read that app's controls.")?;
+    }
     let below = |element: &windows::Win32::UI::Accessibility::IUIAutomationElement,
                  condition: &windows::Win32::UI::Accessibility::IUIAutomationCondition| {
         let Ok(all) = (unsafe { element.FindAll(TreeScope_Descendants, condition) }) else {
