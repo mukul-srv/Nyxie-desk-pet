@@ -1,8 +1,7 @@
 #pragma once
 
-// Character faces (All Might, Optimus Prime helmet, Modi caricature) drawn instead of
-// the eyes when the companion's persona has its own trained voice. Same designs as
-// companion/src/chars.rs; keep them in step.
+// Optional ESP32 display hooks. The Nyxie build keeps its generic animated eyes
+// until a dedicated Nyxie sprite rig is available; unrelated persona faces are removed.
 
 #include <Arduino.h>
 #include <TFT_eSPI.h>
@@ -10,7 +9,7 @@
 #include "eyes.h"
 #include "mood.h"
 
-enum class Character : uint8_t { None, AllMight, Prime, Modi };
+enum class Character : uint8_t { None };
 
 Character characterFromPersona(const String &p);
 
