@@ -107,3 +107,7 @@ On boot the info panel shows once. After that the face takes the whole screen, a
 - `POST /api/claude` `{"state":"working|waiting|done|none","project":"nyxie"}`
 - `POST /api/pomodoro` `{"action":"start|stop|skip"}`
 - `POST /api/art` base64 56x56 RGB565 album art
+
+## Credits
+
+Based on [bell-deskpet](https://github.com/Arpit-oo/bell-deskpet) by Arpit Walia.
