@@ -1033,7 +1033,10 @@ struct StartApp {
     id: String,
 }
 
-fn registered_app(name: &str) -> Result<StartApp, String> {
+type Catalog = std::sync::MutexGuard<'static, Option<(Instant, Vec<StartApp>)>>;
+
+/// The Start Menu apps, cached for a minute.
+fn start_apps() -> Result<Catalog, String> {
     use std::os::windows::process::CommandExt;
     use std::sync::Mutex;
     use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
@@ -1062,6 +1065,17 @@ fn registered_app(name: &str) -> Result<StartApp, String> {
         }
         *guard = Some((Instant::now(), apps));
     }
+    Ok(guard)
+}
+
+pub fn installed_app_names() -> Vec<String> {
+    start_apps()
+        .map(|catalog| catalog.iter().flat_map(|(_, apps)| apps).map(|app| app.name.clone()).collect())
+        .unwrap_or_default()
+}
+
+fn registered_app(name: &str) -> Result<StartApp, String> {
+    let guard = start_apps()?;
     let apps = &guard.as_ref().unwrap().1;
     let needle = name.to_lowercase();
     let mut matches = apps.iter().filter(|app| app.name.to_lowercase() == needle);

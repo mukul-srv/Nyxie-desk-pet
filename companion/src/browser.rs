@@ -160,6 +160,10 @@ pub fn request(app: &str) -> Option<(&'static Browser, String, bool)> {
 }
 
 impl Profiles {
+    pub fn names(&self) -> Vec<String> {
+        self.list.iter().map(|(_, name)| name.clone()).collect()
+    }
+
     fn matching(&self, query: &str) -> Vec<&(String, String)> {
         let exact: Vec<_> = self.list.iter().filter(|(_, name)| words(name).join(" ") == query).collect();
         if !exact.is_empty() || query.chars().count() < 2 {

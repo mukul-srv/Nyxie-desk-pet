@@ -2177,14 +2177,90 @@ pub fn chat(
     history: &[Value],
 ) -> Result<(String, Vec<String>), String> {
     let said = history.iter().rev().find(|m| m["role"] == "user").and_then(|m| m["content"].as_str()).unwrap_or("");
+    if let Some(response) = guess_answer(shared, tx, history, said) {
+        return response;
+    }
     if let Some(response) = profile_answer(shared, said) {
         return Ok(response);
     }
+    run_turn(shared, tx, history)
+}
+
+fn run_turn(
+    shared: &SharedRef,
+    tx: &Sender<AppEvent>,
+    history: &[Value],
+) -> Result<(String, Vec<String>), String> {
     let (result, asked) = crate::browser::interactive(|| chat_reply(shared, tx, history));
     match asked {
         Some(pending) => Ok(ask_profile(shared, pending)),
         None => result,
     }
+}
+
+/// Something that owns the next "yes" is already waiting.
+fn awaiting_approval(sh: &crate::server::Shared) -> bool {
+    let now = crate::server::unix_now();
+    sh.live.pending_approval.as_ref().is_some_and(|a| a.expires_at >= now)
+        || sh.live.pending_notification_dismiss.is_some()
+        || sh.live.pending_routine.as_ref().is_some_and(|(_, until)| *until >= now)
+}
+
+/// Take the reply to "Did you mean ...?". `history` ends with that reply.
+fn guess_answer(
+    shared: &SharedRef,
+    tx: &Sender<AppEvent>,
+    history: &[Value],
+    said: &str,
+) -> Option<Result<(String, Vec<String>), String>> {
+    use crate::guess::Reply;
+    let pending = {
+        let mut sh = shared.lock().ok()?;
+        let pending = sh.live.pending_guess.take()?;
+        if !crate::guess::spoken() || pending.until < crate::server::unix_now() || awaiting_approval(&sh) {
+            return None;
+        }
+        pending
+    };
+    let request = match crate::guess::reply(said) {
+        Reply::Yes => pending.command,
+        Reply::Model => pending.original,
+        Reply::No => return Some(Ok(("Okay, say it again, nyah.".into(), vec!["dropped a guess".into()]))),
+        Reply::Other => return None,
+    };
+    let mut history = history.to_vec();
+    history.last_mut()?["content"] = Value::String(request);
+    // No second guess about the same words.
+    Some(crate::guess::with_voice(false, || run_turn(shared, tx, &history)))
+}
+
+/// Ask about a command found inside speech that would otherwise go to the model.
+fn offer_guess(shared: &SharedRef, request: &str) -> Option<(String, Vec<String>)> {
+    if !crate::guess::spoken() {
+        return None;
+    }
+    let mut contacts: Vec<String> = {
+        let sh = shared.lock().ok()?;
+        if awaiting_approval(&sh) {
+            return None;
+        }
+        sh.store.prefs.whatsapp_contacts.keys().cloned().collect()
+    };
+    contacts.extend(crate::whatsapp::imported().into_keys());
+    let now = win::local_now();
+    let known = crate::guess::Known {
+        apps: crate::desktop::installed_app_names(),
+        contacts,
+        profiles: crate::browser::BROWSERS
+            .iter()
+            .filter_map(|browser| Some((browser.name, browser.profiles()?.names())))
+            .collect(),
+        now: crate::commands::Now { date: now.date(), hour: now.hour, minute: now.minute },
+    };
+    let command = crate::guess::spot(request, &known, |name| crate::control::sees(shared, name))?;
+    let question = format!("Did you mean: {command}?");
+    shared.lock().ok()?.live.pending_guess = Some(crate::guess::Pending::new(command, request));
+    Some((question, vec!["asked about a guess".into()]))
 }
 
 /// Hold the opening and put the question as this turn's reply.
@@ -2761,6 +2837,9 @@ fn chat_turn(
             ),
         };
         return Ok((line, vec![format!("bulk: {}", added.len())]));
+    }
+    if let Some(question) = offer_guess(shared, said) {
+        return Ok(question);
     }
     let mut msgs = vec![json!({
         "role": "system",

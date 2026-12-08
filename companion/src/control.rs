@@ -234,6 +234,16 @@ fn controls(target: &WindowTarget, mut keep: impl FnMut(&IUIAutomationElement, S
     Ok(com)
 }
 
+/// Whether exactly one harmless control has this name, without touching the app.
+pub fn sees(shared: &SharedRef, wanted: &str) -> bool {
+    let target = shared.lock().ok().and_then(|sh| sh.live.last_foreground.clone());
+    let Some(target) = target.filter(|target| !guarded_app(&target.exe) && !risky(wanted)) else {
+        return false;
+    };
+    let mut matches = 0;
+    controls(&target, |_, name| matches += usize::from(rank(&name, wanted) == Some(0) && !risky(&name))).is_ok() && matches == 1
+}
+
 pub fn click(shared: &SharedRef, wanted: &str) -> Result<Outcome, String> {
     let target = front_target(shared)?;
     let mut best: Vec<(u8, String, IUIAutomationElement)> = Vec::new();

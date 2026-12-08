@@ -824,6 +824,10 @@ fn converse(
         // The answer to "Which profile?" goes to chat even during a notification prompt.
         let choosing = shared.lock().is_ok_and(|sh| sh.live.pending_profile.is_some());
         let result = if notification_prompt && !choosing {
+            // A "yes" here answers the notification, not an older guess.
+            if let Ok(mut sh) = shared.lock() {
+                sh.live.pending_guess = None;
+            }
             let (response, asked) = crate::browser::interactive(|| crate::ai::direct_notification_response(shared, &transcript));
             if let Some(pending) = asked {
                 Ok(crate::ai::ask_profile(shared, pending))
@@ -835,7 +839,7 @@ fn converse(
                 return heard_request;
             }
         } else {
-            crate::ai::chat(shared, tx, history)
+            crate::guess::with_voice(true, || crate::ai::chat(shared, tx, history))
         };
         let (draft, action_attempted, notification_read) = match result {
             // A requested activity is the reply. Return to wake listening

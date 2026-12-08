@@ -19,6 +19,7 @@ mod browser;
 mod commands;
 mod control;
 mod feeds;
+mod guess;
 mod costume;
 mod desktop;
 mod device;
