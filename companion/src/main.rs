@@ -34,6 +34,7 @@ mod notch;
 mod online;
 mod overlay;
 mod pet_motion;
+mod pet_rig;
 mod pet_fx;
 mod pet_life;
 mod planner;

@@ -64,6 +64,7 @@ use crate::pet_motion::{Appearance, Attention, Motion, Reaction, FIT};
 use crate::pet_life::Scene;
 use crate::notch::{self, Dock, Edge, Style};
 use crate::costume::Costume;
+use crate::pet_rig::Face;
 
 const APP_URL: &str = "http://localhost:7777";
 
@@ -983,6 +984,10 @@ struct Pet {
     hover_visit: Option<(f32, bool)>,
     gaze: (f32, f32),
     temp_mood: Option<(Mood, f32)>,
+    /// Grin or wide eyes while a reply with that mood is fresh.
+    expression: Option<(Face, f32)>,
+    /// What the last presented frame showed, while she is only sitting.
+    drawn: Option<Still>,
 
     // feed tracking
     say_seq: u64,
@@ -1014,6 +1019,15 @@ struct Pet {
     alpha: f32,
     last_checks: f32,
     appear: f32,
+}
+
+#[derive(PartialEq)]
+struct Still {
+    pose: crate::pet_rig::Pose,
+    window: [i32; 4],
+    placed: [u32; 6],
+    style: Style,
+    costume: Costume,
 }
 
 /// Pixel geometry for the current frame.
@@ -1680,6 +1694,12 @@ impl Pet {
                     },
                 });
                 self.temp_mood = Some((Mood::parse(&f.say_mood), now + ms.min(5000.0)));
+                let face = match f.say_mood.as_str() {
+                    "happy" | "excited" | "love" => Face::Happy,
+                    "surprised" => Face::Surprised,
+                    _ => Face::Neutral,
+                };
+                self.expression = Some((face, now + ms.min(5000.0)));
             }
         }
 
@@ -2044,11 +2064,18 @@ impl Pet {
 
         let a = (self.alpha * 255.0).round() as u8;
         if a == 0 {
+            self.drawn = None;
             if was_visible {
                 self.surface.present(self.hwnd, &self.canvas, self.x, self.y, 0);
             }
             return Ok(());
         }
+        // Nothing moved since the last present: leave the layered window as it is.
+        let still = self.still(now, speaking).filter(|_| a == 255);
+        if still.is_some() && still == self.drawn {
+            return Ok(());
+        }
+        self.drawn = still;
         self.render(now, speaking);
         self.surface
             .present(self.hwnd, &self.canvas, self.x, self.y, a);
@@ -2056,6 +2083,30 @@ impl Pet {
     }
 
     // ------------------------------------------------------------ drawing
+
+    fn appearance(&self, now: f32, speaking: bool) -> Appearance {
+        let face = self.expression.filter(|(_, until)| now < *until).map_or(Face::Neutral, |(face, _)| face);
+        Appearance { gaze: self.gaze, speaking, reduced_motion: self.reduced_motion, costume: self.prefs.look.costume, face }
+    }
+
+    /// `None` while anything besides the sitting cat is animating.
+    fn still(&self, now: f32, speaking: bool) -> Option<Still> {
+        let busy = self.bubble.is_some() || self.bar_h >= 1.0 || self.dragging || self.pressed.is_some()
+            || self.hover > 0.01 || self.squash > 0.01 || matches!(self.claude.as_str(), "working" | "waiting");
+        if busy {
+            return None;
+        }
+        let pose = self.motion.still(now, &self.attention, self.appearance(now, speaking))?;
+        let g = self.geo();
+        let (dx, dy) = self.edge_alignment_offset();
+        Some(Still {
+            pose,
+            window: [self.x, self.y, self.w, self.h],
+            placed: [g.body.0, g.body.1, g.k, self.scale, dx, dy].map(f32::to_bits),
+            style: self.prefs.style,
+            costume: self.prefs.look.costume,
+        })
+    }
 
     fn render(&mut self, now: f32, speaking: bool) {
         let s = self.scale;
@@ -2082,14 +2133,8 @@ impl Pet {
                 fill(&mut self.canvas, &path, style.color());
             }
         }
-        self.motion.draw(
-            &mut self.layer,
-            g.face,
-            FIT * g.k,
-            now,
-            &self.attention,
-            Appearance { gaze: self.gaze, speaking, reduced_motion: self.reduced_motion, costume: self.prefs.look.costume },
-        );
+        let appearance = self.appearance(now, speaking);
+        self.motion.draw(&mut self.layer, g.face, FIT * g.k, now, &self.attention, appearance);
         if let Some(path) = &body_path {
             composite_mascot(&mut self.canvas, &mut self.layer, path, g.body, style, s);
         }
@@ -2309,6 +2354,8 @@ fn run(feed: Arc<Mutex<Feed>>, shared: &crate::server::SharedRef, request_microp
             hover_visit: None,
             gaze: (0.0, 0.0),
             temp_mood: None,
+            expression: None,
+            drawn: None,
             say_seq: 0,
             last_track: String::new(),
             last_lyric: String::new(),
@@ -2442,10 +2489,11 @@ pub fn preview_motion(dir: &std::path::Path) -> Result<(), Box<dyn std::error::E
         sheet.save_png(dir.join(format!("poses-{key}.png")))?;
     }
     preview_gaze(&dir.join("gaze-preview.png"))?;
+    preview_rig(&dir.join("rig-sheet.png"))?;
 
     for (scene, frames) in [
         ("attention", 84), ("sleep", 67), ("walk", 74), ("peek", 57), ("speech", 57),
-        ("curious", 32), ("slow-blink", 32), ("celebrate", 32), ("alert", 32), ("yawn", 32),
+        ("idle", 300), ("curious", 32), ("slow-blink", 32), ("celebrate", 32), ("alert", 32), ("yawn", 32),
         ("toy-hunt", 112), ("paw-wash", 112), ("box-ambush", 112),
         ("head-scritch", 32), ("costume-trick", 38), ("catnap", 155), ("watch-a-butterfly", 92),
     ] {
@@ -2490,7 +2538,7 @@ pub fn preview_motion(dir: &std::path::Path) -> Result<(), Box<dyn std::error::E
                 size,
                 now,
                 &attention,
-                Appearance { gaze: (0.0, 0.0), speaking, reduced_motion, costume: preview_costume.unwrap_or(prefs.look.costume) },
+                Appearance { gaze: (0.0, 0.0), speaking, reduced_motion, costume: preview_costume.unwrap_or(prefs.look.costume), face: Face::Neutral },
             );
             canvas.save_png(dir.join(format!("frame-{frame:03}.png")))?;
         }
@@ -2542,7 +2590,7 @@ fn preview_notches(path: &std::path::Path) -> Result<(), Box<dyn std::error::Err
                 FIT * (w / 330.0).min(h / 181.0),
                 1400.0,
                 &Attention::default(),
-                Appearance { gaze: (0.0, 0.0), speaking: false, reduced_motion: true, costume: Costume::None },
+                Appearance { gaze: (0.0, 0.0), speaking: false, reduced_motion: true, costume: Costume::None, face: Face::Neutral },
             );
             composite_mascot(&mut monitor, &mut layer, &outline, body, style, 1.0);
             gallery.draw_pixmap(tile_x, tile_y, monitor.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
@@ -2556,7 +2604,7 @@ pub fn costume_preview(costume: Costume) -> Pixmap {
     let mut tile = Pixmap::new(148, 132).unwrap();
     Motion::default().draw(
         &mut tile, (74.0, 65.0), 126.0, 0.0, &Attention::default(),
-        Appearance { gaze: (0.0, 0.0), speaking: false, reduced_motion: true, costume },
+        Appearance { gaze: (0.0, 0.0), speaking: false, reduced_motion: true, costume, face: Face::Neutral },
     );
     crate::pet_fx::finish_mascot(&mut tile, 1.0);
     tile
@@ -2576,7 +2624,7 @@ fn preview_costumes(path: &std::path::Path, showtime: bool) -> Result<(), Box<dy
             let mut motion = Motion::default();
             motion.react(Reaction::Showtime, 0.0);
             motion.draw(&mut tile, (74.0, 65.0), 116.0, 370.0, &Attention::default(),
-                Appearance { gaze: (0.0, 0.0), speaking: false, reduced_motion: false, costume });
+                Appearance { gaze: (0.0, 0.0), speaking: false, reduced_motion: false, costume, face: Face::Neutral });
             tile
         } else { costume_preview(costume) };
         gallery.draw_pixmap(x+3, y+1, image.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
@@ -2590,6 +2638,33 @@ fn preview_costumes(path: &std::path::Path, showtime: bool) -> Result<(), Box<dy
     Ok(())
 }
 
+/// Each rig motion at its extreme, large enough to check the joints.
+fn preview_rig(path: &std::path::Path) -> Result<(), Box<dyn std::error::Error>> {
+    use crate::pet_rig::Pose;
+    let rest = Pose::default();
+    let poses = [
+        rest,
+        Pose { blink: true, ..rest },
+        Pose { face: Face::Surprised, ..rest },
+        Pose { face: Face::Happy, ..rest },
+        Pose { tail: 7, ears: [-9, 0], ..rest },
+        Pose { tail: -7, ears: [0, 9], ..rest },
+        Pose { paws: [26, 0], talk: 4, ..rest },
+        Pose { lift: 16, gaze: [4, 4], ..rest },
+    ];
+    let mut sheet = Pixmap::new(4 * 384, 2 * 384).ok_or("invalid rig preview dimensions")?;
+    for (index, pose) in poses.into_iter().enumerate() {
+        let offset = Transform::from_translate((index % 4) as f32 * 384.0, (index / 4) as f32 * 384.0);
+        crate::pet_rig::draw(&mut sheet, offset, pose, None, 1.0);
+    }
+    crate::pet_fx::finish_mascot(&mut sheet, 2.0);
+    let mut backdrop = Pixmap::new(sheet.width(), sheet.height()).ok_or("invalid rig preview dimensions")?;
+    backdrop.fill(Color::from_rgba8(0, 0, 0, 255));
+    backdrop.draw_pixmap(0, 0, sheet.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
+    backdrop.save_png(path)?;
+    Ok(())
+}
+
 fn preview_gaze(path: &std::path::Path) -> Result<(), Box<dyn std::error::Error>> {
     let mut gallery = Pixmap::new(624, 220).ok_or("invalid gaze preview dimensions")?;
     gallery.fill(Color::from_rgba8(39, 47, 40, 255));
@@ -2597,7 +2672,7 @@ fn preview_gaze(path: &std::path::Path) -> Result<(), Box<dyn std::error::Error>
     for (index, (label, direction)) in [("Left", -1.0), ("Centre", 0.0), ("Right", 1.0)].into_iter().enumerate() {
         let x = 104.0 + index as f32 * 208.0;
         Motion::default().draw(&mut gallery, (x, 93.0), 196.0, 0.0, &Attention::default(),
-            Appearance { gaze: (direction, 0.0), speaking: false, reduced_motion: false, costume: Costume::None });
+            Appearance { gaze: (direction, 0.0), speaking: false, reduced_motion: false, costume: Costume::None, face: Face::Neutral });
         if let Some(text) = text.as_mut() {
             let width = text.width(label, 16.0);
             text.draw(&mut gallery, label, x - width / 2.0, 199.0, 16.0, [224, 234, 223, 255]);
