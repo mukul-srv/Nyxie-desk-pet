@@ -40,6 +40,37 @@ pub fn window_pid(hwnd: HWND) -> u32 {
 }
 
 /// Lower-case exe file name (e.g. "code.exe") for a process id.
+/// Whether `ancestor` started `pid`, directly or through a few helpers.
+pub fn started_by(mut pid: u32, ancestor: u32) -> bool {
+    use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
+    };
+    let mut parents = std::collections::HashMap::new();
+    unsafe {
+        let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if snapshot == INVALID_HANDLE_VALUE {
+            return false;
+        }
+        let mut entry: PROCESSENTRY32W = std::mem::zeroed();
+        entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+        let mut more = Process32FirstW(snapshot, &mut entry);
+        while more != 0 {
+            parents.insert(entry.th32ProcessID, entry.th32ParentProcessID);
+            more = Process32NextW(snapshot, &mut entry);
+        }
+        CloseHandle(snapshot);
+    }
+    for _ in 0..4 {
+        match parents.get(&pid) {
+            Some(&parent) if parent == ancestor => return true,
+            Some(&parent) if parent != 0 => pid = parent,
+            _ => return false,
+        }
+    }
+    false
+}
+
 pub fn exe_for_pid(pid: u32) -> Option<String> {
     if pid == 0 {
         return None;
