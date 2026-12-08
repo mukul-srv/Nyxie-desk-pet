@@ -65,9 +65,9 @@ Clicks such as Delete, Send, Pay or Allow, the Enter, Space, Delete and Backspac
 ## Life on the screen
 
 - She watches the pointer, ducks when it flicks past, purrs when rubbed back and forth, perks up after a few seconds of typing and starts when a notification arrives. Only the pointer position and the time of the last input are used; keys are never read.
-- With "Play on her own" on, she does something every 16-36 seconds: stretch, loaf, wash, nap, hunt a toy, hide in a box, watch a butterfly, peek, yawn (more at night) or stroll along the screen edge and sit somewhere new. A stroll does not change the saved spot.
+- With "Play on her own" on, she does something every 16-36 seconds: stretch, loaf, wash, nap, hunt a toy, hide in a box, watch a butterfly, peek, yawn (more at night) or stroll a short way along the top or bottom edge, sit, and walk back to her docked spot. She does not stroll over the taskbar, toward the pointer, just after mouse use, or while "Roam around the monitor" is on (roaming already moves her).
 - Silent text bubbles arrive every 3-6 minutes (chill: 10-18, max: 1.5-3), matched to the kind of app and the time of day. None appear during full-screen apps, focus mode, voice conversation, "Tuck away" or while another bubble is up. The lines are in `companion/assets/nyxie/lines.txt`.
-- Reduced motion (Windows animation setting) stops these scenes, strolls and pointer ducking.
+- Reduced motion (Windows animation setting) stops these scenes, strolls, ducking, the startle and stroke movement (she still purrs). "Tuck away" also skips the startle.
 
 ## Weather, news and scores
 

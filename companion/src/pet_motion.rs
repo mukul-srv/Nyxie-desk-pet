@@ -212,8 +212,8 @@ pub struct Motion {
     peek_at: Option<f32>,
     reaction: Option<(Reaction, f32)>,
     life: Life,
-    /// When her current stroll ends, and which way round the edge it goes.
-    stroll: (f32, f32),
+    /// She decided to stroll, to the left or right; the overlay plans the path.
+    stroll: Option<f32>,
 }
 
 impl Default for Motion {
@@ -225,7 +225,7 @@ impl Default for Motion {
             peek_at: None,
             reaction: None,
             life: Life::default(),
-            stroll: (0.0, 1.0),
+            stroll: None,
         }
     }
 }
@@ -234,7 +234,6 @@ impl Motion {
     pub fn perform(&mut self, scene: Scene) {
         self.peek_at = None;
         self.reaction = None;
-        self.stroll.0 = 0.0;
         self.life.request(scene);
     }
 
@@ -243,35 +242,23 @@ impl Motion {
     }
 
     pub fn update_life(&mut self, now: f32, interrupt: bool, ambient: bool, night: bool, can_stroll: bool) {
-        if interrupt {
-            self.stroll.0 = 0.0;
-        }
-        let ambient = ambient && !self.is_peeking(now) && !self.reacting(now) && !self.strolling(now);
+        let ambient = ambient && !self.is_peeking(now) && !self.reacting(now);
         match self.life.update(now, interrupt, ambient, night, can_stroll) {
             Some(Act::Peek) => self.peek_at = Some(now),
             Some(Act::Yawn) => self.reaction = Some((Reaction::Sleepy, now)),
-            Some(Act::Stroll) => {
-                let way = if self.life.random(2) == 0 { -1.0 } else { 1.0 };
-                self.stroll = (now + 3000.0 + self.life.random(5000) as f32, way);
-            }
+            Some(Act::Stroll) => self.stroll = Some(if self.life.random(2) == 0 { -1.0 } else { 1.0 }),
             _ => {}
         }
     }
 
-    pub fn strolling(&self, now: f32) -> bool {
-        now < self.stroll.0
-    }
-
-    /// 1 or -1 around the screen edge.
-    pub fn heading(&self, now: f32) -> f32 {
-        if self.strolling(now) { self.stroll.1 } else { 1.0 }
+    pub fn take_stroll(&mut self) -> Option<f32> {
+        self.stroll.take()
     }
 
     pub fn cancel_play(&mut self) {
         self.life.cancel();
         self.peek_at = None;
         self.reaction = None;
-        self.stroll.0 = 0.0;
     }
 
     pub fn update(&mut self, now: f32, sleepy: bool, walking: bool, voice_active: bool) {
@@ -302,14 +289,12 @@ impl Motion {
     pub fn start_peek(&mut self, now: f32) {
         self.life.cancel();
         self.reaction = None;
-        self.stroll.0 = 0.0;
         self.peek_at = Some(now);
     }
 
     pub fn react(&mut self, reaction: Reaction, now: f32) {
         self.life.cancel();
         self.peek_at = None;
-        self.stroll.0 = 0.0;
         self.reaction = Some((reaction, now));
     }
 

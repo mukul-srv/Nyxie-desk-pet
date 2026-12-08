@@ -787,7 +787,6 @@ fn perimeter_point_at(points: &[(f32, f32)], distance: f32) -> (f32, f32) {
     points[0]
 }
 
-#[allow(dead_code)]
 fn work_area_at(x: i32, y: i32) -> RECT {
     unsafe {
         let mon = MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST);
@@ -1028,6 +1027,51 @@ struct Pet {
     appear: f32,
     /// Between 23:00 and 05:00, for yawns.
     night: bool,
+    hop: Option<Hop>,
+    /// Pointer position and when it last changed.
+    pointer: ((i32, i32), f32),
+}
+
+/// Length of a stroll each way and its rest at the far end.
+const HOP_REACH: f32 = 150.0;
+const HOP_REST_MS: f32 = 6000.0;
+
+/// A short walk along the docked edge and back.
+#[derive(Clone, Copy)]
+struct Hop {
+    /// Where she is docked; strolling never moves this.
+    home: (f32, f32),
+    far: f32,
+    /// Infinite until she reaches the far end.
+    back_at: f32,
+}
+
+impl Hop {
+    fn goal(&self, now: f32) -> f32 {
+        if now < self.back_at { self.far } else { self.home.0 }
+    }
+}
+
+/// The far end of a stroll, or None when she should stay put: she only walks
+/// along a top or bottom edge, wholly inside the work area (never over the
+/// taskbar), and never toward the pointer.
+fn hop_target(home: (f32, f32), body: (f32, f32), work: RECT, reach: f32, way: f32, pointer: (f32, f32)) -> Option<f32> {
+    let (half_w, half_h) = (body.0 * 0.5, body.1 * 0.5);
+    let (top, bottom) = (home.1 - half_h, home.1 + half_h);
+    let (left, right) = (work.left as f32 + half_w, work.right as f32 - half_w);
+    let on_edge = (top - work.top as f32).abs() <= 3.0 || (work.bottom as f32 - bottom).abs() <= 3.0;
+    let inside = top >= work.top as f32 - 3.0 && bottom <= work.bottom as f32 + 3.0
+        && home.0 >= left - 3.0 && home.0 <= right + 3.0;
+    if !on_edge || !inside || left >= right {
+        return None;
+    }
+    let margin = body.1;
+    [way, -way].into_iter().find_map(|way| {
+        let far = (home.0 + way * reach).clamp(left, right);
+        let near_path = pointer.0 > home.0.min(far) - half_w - margin && pointer.0 < home.0.max(far) + half_w + margin
+            && pointer.1 > top - margin && pointer.1 < bottom + margin;
+        ((far - home.0).abs() >= reach * 0.4 && !near_path).then_some(far)
+    })
 }
 
 #[derive(PartialEq)]
@@ -1195,6 +1239,66 @@ fn asterisk(pm: &mut Pixmap, cx: f32, cy: f32, r: f32, spin: f32, w: f32) {
 }
 
 impl Pet {
+    fn new(hwnd: HWND, prefs: Prefs) -> Result<Self, String> {
+        Ok(Pet {
+            hwnd,
+            text: Text::load_typeface(prefs.look.typeface),
+            prefs,
+            t0: Instant::now(),
+            scale: 1.0,
+            dpi: 0,
+            w: 0,
+            h: 0,
+            x: 0,
+            y: 0,
+            roam_monitor: None,
+            roam_distance: 0.0,
+            canvas: new_pixmap(1, 1)?,
+            layer: new_pixmap(1, 1)?,
+            surface: Surface::new(1, 1).ok_or("DIB alloc failed")?,
+            pressed: None,
+            dragging: false,
+            hover: 0.0,
+            squash: 0.0,
+            edge_hover: false,
+            hover_visit: None,
+            gaze: (0.0, 0.0),
+            temp_mood: None,
+            expression: None,
+            drawn: None,
+            say_seq: 0,
+            last_track: String::new(),
+            last_lyric: String::new(),
+            claude: String::new(),
+            voice_status: String::new(),
+            voice_partial: String::new(),
+            attention: Default::default(),
+            motion: Default::default(),
+            senses: Default::default(),
+            reduced_motion: reduced_motion(),
+            cat_sounds: false,
+            playful_idle: true,
+            pet_count: 0,
+            bubble: None,
+            bubble_a: 0.0,
+            bar_x: 0.0,
+            bar_w: 0.0,
+            bar_h: 0.0,
+            bar_lines: Vec::new(),
+            bar_kind: BubbleKind::Say,
+            bar_start: 0.0,
+            bar_px: 16.0,
+            hidden_until: None,
+            fs_hidden: false,
+            alpha: 0.0,
+            last_checks: 0.0,
+            appear: 0.0,
+            night: false,
+            hop: None,
+            pointer: ((0, 0), 0.0),
+        })
+    }
+
     fn ms(&self) -> f32 {
         self.t0.elapsed().as_secs_f32() * 1000.0
     }
@@ -1213,6 +1317,9 @@ impl Pet {
         );
         if w == self.w && h == self.h && dpi == self.dpi {
             return Ok(());
+        }
+        if dpi != self.dpi {
+            self.go_home();
         }
         let previous = (self.w > 0).then(|| (self.anchor(), self.dock(), self.current_monitor()));
         let old_scale = self.scale;
@@ -1421,6 +1528,28 @@ impl Pet {
         self.move_to_anchor(x, y);
     }
 
+    /// End a stroll at once, back on the docked spot.
+    fn go_home(&mut self) {
+        if let Some(hop) = self.hop.take() {
+            self.move_to_anchor(hop.home.0, hop.home.1);
+        }
+    }
+
+    /// Arrive at either end of a stroll; true while there is still ground to cover.
+    fn follow_hop(&mut self, now: f32) -> bool {
+        let x = self.anchor().0;
+        let Some(hop) = self.hop.as_mut() else { return false };
+        if (hop.goal(now) - x).abs() > 1.5 {
+            return true;
+        }
+        if now >= hop.back_at {
+            self.go_home();
+        } else if hop.back_at.is_infinite() {
+            hop.back_at = now + HOP_REST_MS;
+        }
+        false
+    }
+
     fn advance_roaming(&mut self, dt: f32, now: f32) {
         let (ax, ay) = self.anchor();
         let m = self
@@ -1435,8 +1564,14 @@ impl Pet {
         // silhouette flush when it settles from a hover, press, or bubble.
         let (distance, x, _) = nearest_perimeter_point(&path, ax, ay);
         self.roam_monitor = Some(m);
-        if self.motion.advancing(now) {
-            self.roam_distance = (distance + dt * 0.044 * self.motion.heading(now)).rem_euclid(length);
+        if let Some(hop) = self.hop {
+            if self.motion.advancing(now) {
+                let dx = (hop.goal(now) - ax).clamp(-dt * 0.044, dt * 0.044);
+                self.motion.face_travel(dx);
+                self.move_to_anchor(ax + dx, ay);
+            }
+        } else if self.motion.advancing(now) {
+            self.roam_distance = (distance + dt * 0.044).rem_euclid(length);
             let (next_x, next_y) = perimeter_point_at(&path, self.roam_distance);
             self.motion.face_travel(next_x - x);
             self.move_to_anchor(next_x, next_y);
@@ -1493,6 +1628,7 @@ impl Pet {
                 self.prefs.roam_edge = false;
             }
             if self.dragging {
+                self.hop = None;
                 self.motion.cancel_play();
                 // Project the dragged cat onto the closest point of the monitor's
                 // perimeter. Square corners let the silhouette clip onto both edges.
@@ -1562,7 +1698,10 @@ impl Pet {
         let own = self.playful_idle && !self.reduced_motion && sitting;
         match sense {
             Sense::Stroke => {
-                self.motion.react(Reaction::Affection, now);
+                // Reduced motion keeps the purr and skips the movement.
+                if !self.reduced_motion {
+                    self.motion.react(Reaction::Affection, now);
+                }
                 if self.cat_sounds {
                     crate::sound::play(crate::sound::Sound::Purr);
                 }
@@ -1670,17 +1809,14 @@ impl Pet {
                     if self.cat_sounds { crate::sound::play(reaction.sound()); }
                 }
                 RESET => {
+                    self.hop = None;
                     self.place_default();
                     self.prefs.roam_edge = false;
                     self.prefs.x = None;
                     self.prefs.y = None;
                     self.prefs.dock_center = None;
                 }
-                i if (SIZE..SIZE + SIZES.len()).contains(&i) => {
-                    self.prefs.size = i - SIZE;
-                    if let Err(error) = self.resize() { crate::log(&format!("resize Nyxie: {error}")); }
-                    if self.prefs.dock_center.is_some() { self.remember_dock(); }
-                }
+                i if (SIZE..SIZE + SIZES.len()).contains(&i) => self.set_size(i - SIZE),
                 i if (STYLE..STYLE + Style::CHOICES.len()).contains(&i) => self.apply_style(Style::CHOICES[i - STYLE].0),
                 i if (COSTUME..COSTUME + Costume::CHOICES.len()).contains(&i) => self.apply_look(LookUpdate { costume: Some(Costume::CHOICES[i-COSTUME].0), ..Default::default() }),
                 i if (BUBBLE_WIDTH..BUBBLE_WIDTH + BubbleSize::CHOICES.len()).contains(&i) => self.apply_look(LookUpdate { bubble_size: Some(BubbleSize::CHOICES[i-BUBBLE_WIDTH].0), ..Default::default() }),
@@ -1701,7 +1837,15 @@ impl Pet {
         }
     }
 
+    fn set_size(&mut self, size: usize) {
+        self.go_home();
+        self.prefs.size = size;
+        if let Err(error) = self.resize() { crate::log(&format!("resize Nyxie: {error}")); }
+        if self.prefs.dock_center.is_some() { self.remember_dock(); }
+    }
+
     fn apply_style(&mut self, style: Style) {
+        self.go_home();
         let old_dock = self.dock();
         let monitor = self.current_monitor();
         self.prefs.style = style;
@@ -1736,7 +1880,8 @@ impl Pet {
         }
         self.cat_sounds = f.cat_sounds;
         self.playful_idle = f.playful_idle;
-        if let Some(reaction) = f.reaction.take() {
+        let unwanted = |reaction| reaction == Reaction::Startle && (self.reduced_motion || self.prefs.quiet);
+        if let Some(reaction) = f.reaction.take().filter(|&reaction| !unwanted(reaction)) {
             self.motion.react(reaction, now);
         }
         if let Some(scene) = f.scene.take() {
@@ -2041,6 +2186,9 @@ impl Pet {
 
         // Hover + gaze.
         let c = cursor();
+        if c != self.pointer.0 || self.pressed.is_some() {
+            self.pointer = (c, now);
+        }
         let hovering = self.hit(c.0, c.1) || self.pressed.is_some();
         self.update_edge_hover(c, hovering);
         let hover_scale = hovering && !self.prefs.quiet && !self.reduced_motion;
@@ -2088,9 +2236,27 @@ impl Pet {
         // She plays while the user works or listens to music too, but not while they are away.
         let ambient = self.playful_idle && !self.prefs.quiet && !hovering
             && !self.reduced_motion && mood != Mood::Sleepy;
+        // Nobody is watching, or the user changed how she moves: skip the walk home.
+        if self.fs_hidden || self.hidden_until.is_some() || self.prefs.quiet || self.prefs.roam_edge || mood == Mood::Sleepy {
+            self.go_home();
+        }
+        if interrupts_scene {
+            if let Some(hop) = self.hop.as_mut() {
+                hop.back_at = hop.back_at.min(now);
+            }
+        }
+        let hop_walking = self.follow_hop(now);
+        let can_stroll = !self.prefs.roam_edge && self.hop.is_none();
+        self.motion.update_life(now, interrupts_scene, ambient && !hop_walking, self.night, can_stroll);
+        // Not while the user has just been using the mouse.
+        if let Some(way) = self.motion.take_stroll().filter(|_| can_stroll && now - self.pointer.1 >= 5000.0) {
+            let home = self.anchor();
+            let work = work_area_at(home.0.round() as i32, home.1.round() as i32);
+            let far = hop_target(home, self.body_size(), work, HOP_REACH * self.scale, way, (c.0 as f32, c.1 as f32));
+            self.hop = far.map(|far| Hop { home, far, back_at: f32::INFINITY });
+        }
         let roaming = self.prefs.roam_edge && mood == Mood::Idle;
-        self.motion.update_life(now, interrupts_scene, ambient, self.night, !roaming);
-        let walking = (roaming || (self.motion.strolling(now) && ambient)) && !self.prefs.quiet && !hovering
+        let walking = (roaming || hop_walking) && !self.prefs.quiet && !hovering
             && !self.dragging && !speaking && !self.motion.is_peeking(now) && !self.motion.reacting(now)
             && !self.motion.scene_active();
         self.motion.update(now, mood == Mood::Sleepy, walking, attention || speaking);
@@ -2408,61 +2574,7 @@ fn run(feed: Arc<Mutex<Feed>>, shared: &crate::server::SharedRef, request_microp
         if let Ok(mut current) = NOTCH_STYLE.lock() { *current = prefs.style; }
         if let Ok(mut current) = LOOK.lock() { *current = prefs.look; }
         std::thread::spawn(crate::pet_rig::warm);
-        let mut pet = Pet {
-            hwnd,
-            prefs: prefs.clone(),
-            text: Text::load_typeface(prefs.look.typeface),
-            t0: Instant::now(),
-            scale: 1.0,
-            dpi: 0,
-            w: 0,
-            h: 0,
-            x: 0,
-            y: 0,
-            roam_monitor: None,
-            roam_distance: 0.0,
-            canvas: new_pixmap(1, 1)?,
-            layer: new_pixmap(1, 1)?,
-            surface: Surface::new(1, 1).ok_or("DIB alloc failed")?,
-            pressed: None,
-            dragging: false,
-            hover: 0.0,
-            squash: 0.0,
-            edge_hover: false,
-            hover_visit: None,
-            gaze: (0.0, 0.0),
-            temp_mood: None,
-            expression: None,
-            drawn: None,
-            say_seq: 0,
-            last_track: String::new(),
-            last_lyric: String::new(),
-            claude: String::new(),
-            voice_status: String::new(),
-            voice_partial: String::new(),
-            attention: Default::default(),
-            motion: Default::default(),
-            senses: Default::default(),
-            reduced_motion: reduced_motion(),
-            cat_sounds: false,
-            playful_idle: true,
-            pet_count: 0,
-            bubble: None,
-            bubble_a: 0.0,
-            bar_x: 0.0,
-            bar_w: 0.0,
-            bar_h: 0.0,
-            bar_lines: Vec::new(),
-            bar_kind: BubbleKind::Say,
-            bar_start: 0.0,
-            bar_px: 16.0,
-            hidden_until: None,
-            fs_hidden: false,
-            alpha: 0.0,
-            last_checks: 0.0,
-            appear: 0.0,
-            night: false,
-        };
+        let mut pet = Pet::new(hwnd, prefs.clone())?;
         if pet.text.is_none() {
             crate::log("overlay: no system font found, speech disabled");
         }
@@ -2758,4 +2870,67 @@ fn preview_gaze(path: &std::path::Path) -> Result<(), Box<dyn std::error::Error>
     }
     gallery.save_png(path)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const WORK: RECT = RECT { left: 0, top: 0, right: 1920, bottom: 1032 };
+
+    #[test]
+    fn strolls_stay_in_the_work_area_and_away_from_the_pointer() {
+        let body = (200.0, 120.0);
+        let far = (900.0, 900.0);
+        assert_eq!(hop_target((900.0, 60.0), body, WORK, 150.0, 1.0, far), Some(1050.0));
+        // Against the right end she goes the other way instead.
+        assert_eq!(hop_target((1820.0, 60.0), body, WORK, 150.0, 1.0, far), Some(1670.0));
+        // Over the taskbar, on a side edge or floating: stay put.
+        assert_eq!(hop_target((900.0, 1020.0), body, WORK, 150.0, 1.0, (0.0, 0.0)), None);
+        assert_eq!(hop_target((100.0, 500.0), body, WORK, 150.0, 1.0, far), None);
+        // The pointer by the path blocks that direction only.
+        assert_eq!(hop_target((900.0, 60.0), body, WORK, 150.0, 1.0, (1200.0, 80.0)), Some(750.0));
+        assert_eq!(hop_target((900.0, 60.0), body, WORK, 150.0, 1.0, (900.0, 80.0)), None);
+    }
+
+    #[test]
+    fn a_stroll_never_moves_the_saved_spot() {
+        let prefs = Prefs { roam_edge: false, ..Default::default() };
+        let mut pet = Pet::new(std::ptr::null_mut(), prefs).unwrap();
+        pet.resize().unwrap();
+        pet.place_default();
+        pet.remember_dock();
+        let saved = pet.prefs.dock_center.unwrap();
+        let home = pet.anchor();
+        let stroll = |pet: &mut Pet| {
+            pet.motion = Default::default();
+            pet.hop = Some(Hop { home: pet.anchor(), far: pet.anchor().0 + 150.0, back_at: f32::INFINITY });
+            for frame in 0..60 {
+                let now = frame as f32 * 41.0;
+                pet.motion.update(now, false, true, false);
+                pet.advance_roaming(41.0, now);
+            }
+            assert!(pet.anchor().0 > saved.0 + 40.0, "she did not walk");
+        };
+
+        // Walking back ends exactly on the docked spot.
+        stroll(&mut pet);
+        pet.hop.as_mut().unwrap().back_at = 0.0;
+        for frame in 60..200 {
+            let now = frame as f32 * 41.0;
+            if pet.follow_hop(now) {
+                pet.motion.update(now, false, true, false);
+                pet.advance_roaming(41.0, now);
+            }
+        }
+        assert!(pet.hop.is_none());
+        assert_eq!(pet.anchor(), home);
+
+        stroll(&mut pet);
+        pet.apply_style(Style::Pixel);
+        assert!((pet.prefs.dock_center.unwrap().0 - saved.0).abs() <= 1.0);
+        stroll(&mut pet);
+        pet.set_size(0);
+        assert!((pet.prefs.dock_center.unwrap().0 - saved.0).abs() <= 1.0);
+    }
 }
