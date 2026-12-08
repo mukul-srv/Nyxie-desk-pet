@@ -89,6 +89,12 @@ pub struct Prefs {
     /// Save notifications silently while a coding app is in the foreground.
     #[serde(default)]
     pub quiet_while_coding: bool,
+    /// Turn off Windows' own pop-up for apps Nyxie relays.
+    #[serde(default)]
+    pub hide_banners: bool,
+    /// Used for "what's the weather" with no place named.
+    #[serde(default)]
+    pub home_city: String,
     #[serde(default = "playful_idle_default")]
     pub playful_idle: bool,
     /// User-entered display alias to international WhatsApp phone number.
@@ -133,6 +139,8 @@ impl Default for Prefs {
             cache_replies: reply_cache_default(),
             quiet_while_coding: false,
             playful_idle: playful_idle_default(),
+            hide_banners: false,
+            home_city: String::new(),
             whatsapp_contacts: Default::default(),
             app_name_corrections: Default::default(),
         }

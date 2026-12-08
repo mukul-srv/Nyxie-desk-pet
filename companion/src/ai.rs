@@ -2833,6 +2833,30 @@ fn online_or_pet_action(
             Ok((reply, vec!["Wikipedia lookup".into()]))
         }));
     }
+    if let Some(ask) = crate::feeds::parse(body) {
+        use crate::feeds::Ask;
+        let answer = match ask {
+            Ask::City(city) => shared.lock().map_err(|_| "Nyxie's settings are busy.".to_string()).map(|mut state| {
+                state.store.prefs.home_city = city.chars().take(80).collect();
+                state.store.save();
+                (format!("Got it, {city} is home, nyah :3"), vec!["saved city".into()])
+            }),
+            Ask::Weather { city, tomorrow } => {
+                let city = city.unwrap_or_else(|| shared.lock().map(|s| s.store.prefs.home_city.clone()).unwrap_or_default());
+                if city.is_empty() {
+                    Err("Which city? Say “my city is …” once, or “weather in …”.".into())
+                } else {
+                    crate::feeds::weather(&city, tomorrow).map(|line| (line, vec!["weather".into()]))
+                }
+            }
+            Ask::News(topic) => crate::feeds::news(topic.as_deref()).and_then(|(titles, url)| {
+                let label = topic.unwrap_or_else(|| "today".into());
+                shared.lock().map_err(|_| "Nyxie's settings are busy.")?.live.web_reference = Some((label.clone(), url));
+                Ok((format!("Headlines for {label}:\n• {}\nSay “open source” for more.", titles.join("\n• ")), vec!["news".into()]))
+            }),
+        };
+        return Some(answer);
+    }
     if matches!(plain, "open source" | "open the source" | "open wikipedia source") {
         let reference = shared.lock().ok().and_then(|state| state.live.web_reference.clone());
         return Some(match reference {
