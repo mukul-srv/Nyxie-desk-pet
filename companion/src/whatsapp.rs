@@ -6,12 +6,12 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use windows::Win32::UI::Accessibility::{
-    IUIAutomationElement, TreeScope_Descendants, UIA_EditControlTypeId, UIA_ListItemControlTypeId,
+    IUIAutomationElement, UIA_EditControlTypeId, UIA_ListItemControlTypeId,
     UIA_SelectionItemPatternId, IUIAutomationSelectionItemPattern, IUIAutomationInvokePattern,
     UIA_InvokePatternId,
 };
 
-use crate::desktop::{send_unicode_text, target_is_foreground, window_automation, ComApartment};
+use crate::desktop::{send_unicode_text, target_is_foreground, window_elements, ComApartment};
 use crate::win::WindowTarget;
 
 pub type Contacts = BTreeMap<String, String>;
@@ -135,11 +135,9 @@ pub fn who(saved: &Contacts, imported: &Contacts, first: &str, message: &str) ->
 }
 
 fn elements(target: &WindowTarget) -> Result<(ComApartment, Vec<(IUIAutomationElement, i32, String)>), String> {
-    let (com, automation, root) = window_automation(target)?;
-    let all = unsafe { automation.CreateTrueCondition().and_then(|c| root.FindAll(TreeScope_Descendants, &c)) }
-        .map_err(|_| "I couldn't read WhatsApp's controls.")?;
-    let found = (0..unsafe { all.Length() }.unwrap_or(0).min(3000))
-        .filter_map(|index| unsafe { all.GetElement(index) }.ok())
+    let (com, all) = window_elements(target)?;
+    let found = all
+        .into_iter()
         .filter_map(|element| {
             let kind = unsafe { element.CurrentControlType() }.ok()?.0;
             let name = unsafe { element.CurrentName() }.ok()?.to_string().to_lowercase();

@@ -1369,6 +1369,46 @@ pub(crate) fn window_automation(
     Ok((apartment, automation, root))
 }
 
+/// Every control of a window. Apps like WhatsApp keep their content in a child
+/// window that the top window's own tree does not include.
+pub(crate) fn window_elements(
+    target: &WindowTarget,
+) -> Result<(ComApartment, Vec<windows::Win32::UI::Accessibility::IUIAutomationElement>), String> {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::Accessibility::TreeScope_Descendants;
+    use windows_sys::Win32::UI::WindowsAndMessaging::EnumChildWindows;
+
+    unsafe extern "system" fn collect(hwnd: windows_sys::Win32::Foundation::HWND, list: isize) -> i32 {
+        let list = &mut *(list as *mut Vec<isize>);
+        list.push(hwnd as isize);
+        i32::from(list.len() < 64)
+    }
+
+    let (com, automation, root) = window_automation(target)?;
+    let condition = unsafe { automation.CreateTrueCondition() }
+        .map_err(|_| "I couldn't read that app's controls.")?;
+    let below = |element: &windows::Win32::UI::Accessibility::IUIAutomationElement| {
+        let Ok(all) = (unsafe { element.FindAll(TreeScope_Descendants, &condition) }) else {
+            return Vec::new();
+        };
+        (0..unsafe { all.Length() }.unwrap_or(0).min(3000))
+            .filter_map(|index| unsafe { all.GetElement(index) }.ok())
+            .collect::<Vec<_>>()
+    };
+    let mut found = below(&root);
+    // A near-empty tree means the content lives in child windows.
+    if found.len() < 20 {
+        let mut children: Vec<isize> = Vec::new();
+        unsafe { EnumChildWindows(target.hwnd as _, Some(collect), &mut children as *mut _ as isize) };
+        for child in children {
+            if let Ok(element) = unsafe { automation.ElementFromHandle(HWND(child as *mut std::ffi::c_void)) } {
+                found.extend(below(&element));
+            }
+        }
+    }
+    Ok((com, found))
+}
+
 fn set_text_in_focused_blank_editor(
     target: &WindowTarget,
     text: &str,

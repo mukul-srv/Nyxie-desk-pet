@@ -5,15 +5,14 @@ use std::time::Duration;
 
 use windows::Win32::UI::Accessibility::{
     IUIAutomationElement, IUIAutomationExpandCollapsePattern, IUIAutomationInvokePattern,
-    IUIAutomationSelectionItemPattern, IUIAutomationTogglePattern, TreeScope_Descendants,
-    UIA_ButtonControlTypeId, UIA_CheckBoxControlTypeId, UIA_ExpandCollapsePatternId,
+    IUIAutomationSelectionItemPattern, IUIAutomationTogglePattern, UIA_ButtonControlTypeId, UIA_CheckBoxControlTypeId, UIA_ExpandCollapsePatternId,
     UIA_HyperlinkControlTypeId, UIA_InvokePatternId, UIA_ListItemControlTypeId,
     UIA_MenuItemControlTypeId, UIA_RadioButtonControlTypeId, UIA_SelectionItemPatternId,
     UIA_SplitButtonControlTypeId, UIA_TabItemControlTypeId, UIA_TogglePatternId,
     UIA_TreeItemControlTypeId,
 };
 
-use crate::desktop::{activate, runtime_id, target_is_foreground, window_automation};
+use crate::desktop::{activate, runtime_id, target_is_foreground, window_elements};
 use crate::server::{PendingAction, PendingApproval, SharedRef};
 use crate::win::WindowTarget;
 
@@ -221,11 +220,8 @@ fn activate_control(element: &IUIAutomationElement) -> Result<(), String> {
 
 /// Visible clickable controls with their names.
 fn controls(target: &WindowTarget, mut keep: impl FnMut(&IUIAutomationElement, String)) -> Result<crate::desktop::ComApartment, String> {
-    let (com, automation, root) = window_automation(target)?;
-    let all = unsafe { automation.CreateTrueCondition().and_then(|c| root.FindAll(TreeScope_Descendants, &c)) }
-        .map_err(|_| "I couldn't read that app's controls.")?;
-    for index in 0..unsafe { all.Length() }.unwrap_or(0).min(3000) {
-        let Ok(element) = (unsafe { all.GetElement(index) }) else { continue };
+    let (com, all) = window_elements(target)?;
+    for element in all {
         if !clickable(&element) {
             continue;
         }
