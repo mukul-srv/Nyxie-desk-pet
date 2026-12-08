@@ -225,6 +225,8 @@ pub fn draft_by_search(name: &str, message: &str) -> Result<(), String> {
         }
     })?;
     if opened.is_none() {
+        // Leave WhatsApp as it was.
+        let _ = crate::control::send_key("escape", &target);
         return Err(format!("I didn't find one clear chat for {name}. Check the spelling or import your contacts."));
     }
     // "Type a message to <name>" must be the person asked for, when it names anyone.
