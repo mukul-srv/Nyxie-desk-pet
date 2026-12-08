@@ -24,7 +24,7 @@ pub enum Face {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct Pose {
-    /// -4..=4
+    /// -2..=2
     pub breath: i8,
     /// Listening lift, in sixteenths.
     pub lift: u8,
@@ -43,14 +43,16 @@ pub struct Pose {
 
 /// The idle motions at `now` ms: tail swish, ear twitch, paw lift, blink, breath.
 pub fn idle(now: f32, lift: f32) -> Pose {
+    // Every change is a redraw: 12 steps a second is smooth enough at rest.
+    let now = if lift == 0.0 { (now / 80.0).floor() * 80.0 } else { now };
     let mut pose = Pose {
-        breath: ((now / 640.0).sin() * (1.0 - lift) * 4.0).round() as i8,
+        breath: ((now / 640.0).sin() * (1.0 - lift) * 2.0).round() as i8,
         lift: (lift * 16.0).round() as u8,
         blink: lift == 0.0 && (now + 3000.0).rem_euclid(4100.0) < 110.0,
         ..Default::default()
     };
-    let swish = (now + 4100.0).rem_euclid(5600.0);
-    let wave = if swish < 1600.0 { (swish / 800.0 * std::f32::consts::TAU).sin() * 7.0 } else { 0.0 };
+    let swish = (now + 5000.0).rem_euclid(7000.0);
+    let wave = if swish < 1600.0 { (swish / 1600.0 * std::f32::consts::TAU).sin() * 7.0 } else { 0.0 };
     pose.tail = (wave * (1.0 - lift) + lift * 9.0).round() as i8;
     // Left and right take turns.
     let ears = now + 900.0;
@@ -88,6 +90,11 @@ struct Art {
 
 fn point(x: f32, y: f32) -> (f32, f32) {
     ((FIT_ORIGIN.0 + x * FIT_SCALE) * TO_CANVAS, (FIT_ORIGIN.1 + y * FIT_SCALE) * TO_CANVAS)
+}
+
+/// Decode and scale the parts before the first frame needs them.
+pub fn warm() {
+    art();
 }
 
 /// Where the paws meet the ground, for breathing.
@@ -275,6 +282,7 @@ mod tests {
         assert!(poses.iter().any(|pose| pose.paws[0] > 0) && poses.iter().any(|pose| pose.paws[1] > 0));
         assert!(poses.iter().any(|pose| pose.blink));
         let changes = poses.windows(2).filter(|pair| pair[0] != pair[1]).count();
-        assert!(changes < poses.len() / 2, "redraws {changes} of {} frames", poses.len());
+        // 600 frames are 24 s: no more than about six redraws a second.
+        assert!(changes <= 24 * 6, "redraws {changes} in 24 s");
     }
 }

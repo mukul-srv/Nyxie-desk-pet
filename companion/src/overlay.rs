@@ -1110,6 +1110,30 @@ fn pixelate(pm: &mut Pixmap, (x, y, w, h): (f32, f32, f32, f32), block: usize) {
     }
 }
 
+/// The part of `area` that has anything drawn, grown by the rim's reach.
+fn drawn_area(layer: &Pixmap, area: IntRect, margin: i32) -> Option<IntRect> {
+    let (data, stride) = (layer.data(), layer.width() as i32);
+    let (mut left, mut top, mut right, mut bottom) = (i32::MAX, i32::MAX, i32::MIN, i32::MIN);
+    for y in area.y()..area.bottom() {
+        for x in area.x()..area.right() {
+            if data[((y * stride + x) * 4 + 3) as usize] != 0 {
+                (left, top, right, bottom) = (left.min(x), top.min(y), right.max(x + 1), bottom.max(y + 1));
+            }
+        }
+    }
+    if left > right {
+        return None;
+    }
+    let left = (left - margin).max(area.x());
+    let top = (top - margin).max(area.y());
+    IntRect::from_xywh(
+        left,
+        top,
+        ((right + margin).min(area.right()) - left) as u32,
+        ((bottom + margin).min(area.bottom()) - top) as u32,
+    )
+}
+
 fn composite_mascot(
     canvas: &mut Pixmap,
     layer: &Pixmap,
@@ -1124,16 +1148,17 @@ fn composite_mascot(
     let right = ((body.0 + body.2).ceil().max(0.0) as u32).min(layer.width());
     let bottom = ((body.1 + body.3).ceil().max(0.0) as u32).min(layer.height());
     let inside = IntRect::from_xywh(left, top, right.saturating_sub(left as u32), bottom.saturating_sub(top as u32));
-    if let (Some(mut mascot), Some(mut mask)) =
-        (inside.and_then(|area| layer.clone_rect(area)), Mask::new(canvas.width(), canvas.height()))
-    {
+    // The pixel grid must not move with her, so it keeps the whole notch.
+    let inside = if pixel { inside } else { inside.and_then(|area| drawn_area(layer, area, (4.0 * scale).ceil() as i32)) };
+    if let (Some(area), Some(mut mask)) = (inside, Mask::new(canvas.width(), canvas.height())) {
+        let Some(mut mascot) = layer.clone_rect(area) else { return };
         crate::pet_fx::finish_mascot(&mut mascot, scale);
         if pixel {
             let whole = (0.0, 0.0, mascot.width() as f32, mascot.height() as f32);
             pixelate(&mut mascot, whole, (3.0 * scale).round() as usize);
         }
         mask.fill_path(path, FillRule::Winding, !pixel, Transform::identity());
-        canvas.draw_pixmap(left, top, mascot.as_ref(), &PixmapPaint::default(), Transform::identity(), Some(&mask));
+        canvas.draw_pixmap(area.x(), area.y(), mascot.as_ref(), &PixmapPaint::default(), Transform::identity(), Some(&mask));
     }
     frame_details(canvas, style, body, scale);
 }
@@ -2340,6 +2365,7 @@ fn run(feed: Arc<Mutex<Feed>>, shared: &crate::server::SharedRef, request_microp
         let prefs = Prefs::load();
         if let Ok(mut current) = NOTCH_STYLE.lock() { *current = prefs.style; }
         if let Ok(mut current) = LOOK.lock() { *current = prefs.look; }
+        std::thread::spawn(crate::pet_rig::warm);
         let mut pet = Pet {
             hwnd,
             prefs: prefs.clone(),

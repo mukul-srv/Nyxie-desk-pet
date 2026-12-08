@@ -167,10 +167,10 @@ fn draw_idle(
     let pose = sitting(now, attention, appearance);
     // Breathing and listening stretch her up from the ground.
     let lift = f32::from(pose.lift) / 16.0;
-    let stretch = 1.0 + f32::from(pose.breath) * 0.0025 + lift * 0.065;
+    let stretch = 1.0 + f32::from(pose.breath) * 0.005 + lift * 0.065;
     let body = Transform::from_row(1.0, 0.0, 0.0, stretch, 0.0, crate::pet_rig::ground() * (1.0 - stretch))
         .post_concat(on_screen(center, size));
-    let cape_sway = f32::from(pose.breath) * 0.35 + f32::from(pose.tail) * 0.1;
+    let cape_sway = f32::from(pose.breath) * 0.7 + f32::from(pose.tail) * 0.1;
     appearance.costume.draw_cape(layer, body, cape_sway, opacity);
     crate::pet_rig::draw(layer, body, pose, appearance.costume.lens_color(), opacity);
     appearance.costume.draw(layer, body, opacity);
