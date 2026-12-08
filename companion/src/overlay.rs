@@ -2619,6 +2619,9 @@ fn run(feed: Arc<Mutex<Feed>>, shared: &crate::server::SharedRef, request_microp
                 14.0
             } else if pet.bubble.is_some() || pet.hover > 0.05 {
                 31.0
+            } else if pet.motion.scene_active() || pet.hop.is_some() {
+                // She plays often now: 15 frames a second keeps the CPU cost down.
+                66.0
             } else {
                 41.0
             };
