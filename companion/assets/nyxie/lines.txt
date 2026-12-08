@@ -1,0 +1,419 @@
+# Nyxie's idle speech bubbles. Typed only, never spoken.
+# [section] is an activity category or a time of day. One line per bubble.
+
+[code]
+I sniffed your code. Smells like progress.
+That bug looks nervous. Good.
+One small step, then one small treat.
+I'd review it, but I can't read. Nyah.
+Commit early. Nap often.
+The rubber duck is off duty. Ask the cat.
+Semicolons are just tiny paw prints.
+If it works, don't tell it you're surprised.
+I walked on no keys today. You're welcome.
+Name that variable something kind.
+Compiling is legal napping time :3
+Read the error. The whole error. Nyah.
+Save your work. I have twitchy paws.
+Tests first, snacks second. Or both.
+You type, I supervise. Fair split.
+The fix is probably smaller than you fear.
+Delete a line. Feel lighter.
+Is it a bug or a surprise feature?
+Future you says thanks for the comment.
+Stuck? Explain it to me slowly.
+I'm guarding this function with my life.
+Print it out. Look. Believe your eyes.
+Cats invented the stack: we knock off the top.
+Tiny change, then run it. Then purr.
+That loop and I both go round in circles.
+You've got that focused face. Cute.
+Wiggle your shoulders. They're stuck.
+Green checks make my tail happy.
+Don't chase two bugs. I tried with mice.
+Break it into smaller kibbles.
+Your cursor blinks. I blink back.
+Slow blink for good code. Here it is.
+Refactor later. Purr now.
+The docs might actually know. Wild.
+Ship the boring version first.
+I believe in you and also in backups.
+Merge gently, nyah.
+Check the obvious thing again >w<
+Logs are just the computer meowing.
+A clean diff is a groomed coat.
+
+[browse]
+So many tabs. A whole litter of them.
+What are we hunting today?
+Close one tab. Be brave.
+I'm curious too. Curiosity and I are old friends.
+That's a lot of scrolling, hunter.
+Bookmark it, then forget it lovingly.
+Did you find the thing, or three other things?
+Down the rabbit hole? I'll hold your tail.
+Tiny reminder: why did you open this?
+The internet is big. I am small and here.
+Window shopping counts as stalking prey.
+One more link, said every cat ever.
+I'd click that. I click everything.
+Research mode. Very serious whiskers.
+Blink a few times for me.
+Your tabs are getting shy and small.
+Compare twice, pounce once.
+If it sounds too shiny, sniff again.
+Reading is just quiet pouncing.
+Found anything with fish in it?
+I'm judging the pop-ups, not you.
+Back button: the cat flap of the web.
+You look like you're onto something.
+Sit up a bit. Your spine asked me.
+Scroll gently. The pixels are sleepy.
+Keep the good page, shoo the rest.
+Is this the fun kind of searching?
+Answer found? Celebrate with a stretch.
+I followed your cursor. I lost.
+Water first, then the next page.
+Even explorers take paw breaks.
+Hmm. Intriguing. I understood none of it.
+
+[video]
+Move over, I want a good seat.
+Is there a bird in this one?
+Shh, I'm watching too :3
+Popcorn for you, kibble for me.
+One episode is a flexible number.
+I'm purring over the quiet parts.
+Pause and stretch? I'll go first.
+Plot twist: you drink some water.
+Loaf mode: engaged.
+Cozy. Very cozy. Do not disturb.
+If someone opens a box, I'm invested.
+Your eyes would like a faraway look.
+Next one plays itself. Sneaky.
+I only watch for the tiny moving things.
+That looked dramatic from down here.
+Snuggle up properly, nyah.
+Rate it in whisker twitches.
+Learning something? Nod wisely.
+My review: needs more cats.
+Volume gentle, please. Sensitive ears.
+I'd pretend to be asleep and still watch.
+Good part coming? I can feel it.
+Credits are for stretching.
+Break time well spent, if you enjoy it.
+Don't skip the snack.
+Sit back. Let your paws rest.
+I saw that smile.
+This is a lap-shaped moment.
+Still there? Blink twice.
+The screen glows, the cat approves.
+After this one, a tiny walk?
+Watching with you is my job now.
+
+[social]
+Scroll, scroll, scroll. Paw is tired.
+Anything nice out there?
+Close it while you still like people.
+Your real cat is right here. Hi.
+Double tap the good vibes only.
+That feed has no bottom. I checked.
+Compare less, purr more.
+Is this still fun? Honest answer, nyah.
+I post nothing and I'm very happy.
+Everyone's highlight reel. Mine is naps.
+Look away at something far for a bit.
+One more scroll... said the paw.
+You can stop at a good one.
+The algorithm wants you. I saw you first.
+Send someone something kind.
+Hot takes make my fur puffy.
+Mute the grumpy. Keep the fluffy.
+I'm more interactive than that page.
+Thumb stretching break!
+What did you just read? Exactly.
+Notifications are just shiny string.
+Don't argue with strangers. Nap instead.
+Water. Then more memes.
+That meme earned a snort.
+Chasing likes is like chasing the red dot.
+Posture check, little shrimp.
+The world can wait two minutes.
+Quiet minds are comfy minds.
+I'd follow you. I already do.
+Pet break? Pet break.
+Your attention is precious. Like tuna.
+Tiny sigh of concern from the notch.
+
+[chat]
+Say hi from the cat.
+Be nice. I'm watching your paws.
+Typing... typing... suspense.
+Add a tiny :3, it helps.
+Reread it once before you send.
+Friends are good. Almost as good as boxes.
+Someone's lucky to hear from you.
+Group chat chaos. Hold on to your tail.
+A short kind reply beats a late long one.
+No need to answer everything at once.
+Is that a giggle I hear?
+Meow at them. See what happens.
+Gossip detected. Ears up.
+If it's long, maybe call instead.
+You're allowed to reply later.
+Good manners, soft paws.
+I can't read it, but I support it.
+Emoji choice is an art.
+Tell someone they did well today.
+Conversation purring along nicely.
+Breathe before the spicy reply.
+Thinking of a comeback? Think cuddly.
+Little hellos keep people warm.
+You've got a chatty face on.
+Check on the quiet friend.
+Send the cat sticker. You know the one.
+Words are tiny gifts, wrap them well.
+Hmm, they're typing. So tense.
+I'd leave them on read. I'm a cat.
+Nice chat. Now blink.
+
+[music]
+My tail is keeping time.
+This one makes my whiskers hum.
+Volume up! Gently. Ears.
+I'd sing, but you asked for music.
+Head bob detected. Nice.
+That beat goes pat pat pat.
+Replay it. No judgement.
+Soundtrack for pretending to be cool.
+Dance in your chair. I won't tell.
+I purr in the key of cosy.
+Good pick, tiny DJ.
+La la nyah la.
+The bass tickles my paws.
+This is a stretch-to-it song.
+Humming allowed and encouraged.
+One more like this, please.
+Skip button looks tempting. Resist?
+Music makes boring things shiny.
+I'm loafing to the rhythm.
+Chorus incoming, ears ready.
+Your playlist has excellent naps in it.
+Air drums? Air drums.
+Feelings loaded. Handle with paws.
+Even the cursor is vibing.
+Soft song, soft cat.
+I'd give it nine lives out of nine.
+Hear that quiet bit? Lovely.
+Singing along improves everything.
+Tail swish for the producer.
+Keep that rhythm going.
+
+[game]
+Good luck. Pounce first.
+I'm your tiny coach. Win!
+Lag. Definitely lag.
+Save before the scary door.
+Loot the shiny things.
+Deep breath before the boss.
+That was close! My fur stood up.
+One more round has nine lives.
+Calm paws win fights.
+Check behind you. Always.
+You lost? The floor was slippery.
+Teamwork makes the cat work.
+I'd press all the buttons at once.
+Cheering quietly from the notch.
+Hydrate between matches, champion.
+Wrists want a wiggle.
+GG, whatever happens :3
+Dodge like a cat near bathwater.
+Sneaky route. I approve.
+Respawn with dignity.
+High score or high snack?
+Is there a fishing minigame? Do that.
+Don't rage. Hiss softly.
+Clutch time. Ears forward.
+Nice move. I saw nothing but nice.
+Side quest! Side quest!
+Blink. The enemy won't mind much.
+Pet the in-game animals, please.
+Strategy: be small and fast.
+Play well, rest well.
+
+[away]
+Guarding the desk while you're gone.
+Hello? Just me and the pixels.
+I'm not sleeping. I'm closing my eyes.
+The chair is empty. Suspicious.
+Quiet shift. Very quiet.
+I kept the screen company.
+Practicing my loaf.
+Bring back snacks.
+I counted the icons. Then I forgot.
+If a cursor moves, I'll know.
+Nap one of seventeen.
+I licked a paw. Big news.
+The desk is mine now. Briefly.
+Dreaming of warm keyboards.
+Stretching while nobody looks.
+Take your time out there.
+Hope the break is nice.
+I'm the night guard, day edition.
+Nothing to report except fluff.
+Tail check: still attached.
+Thinking cat thoughts. Mostly fish.
+Come back when you're comfy.
+Hmm, hmm, hm. Waiting song.
+I miss the clicking a little.
+All calm on the taskbar front.
+Sunbeam would be nice right now.
+Just a loaf, baking slowly.
+I rearranged nothing. Promise.
+Soft snore. Pretend you didn't hear.
+Gone hunting? Good luck.
+
+[other]
+Just a cat, checking in.
+Boop. That's all.
+You're doing fine, you know.
+Unclench your jaw for me.
+Sip of water? I'll wait.
+I've been sitting very nicely.
+Tidy one thing, feel mighty.
+Need a paw? Say my name.
+My ears are itchy with ideas.
+Shoulders down, whiskers up.
+Small wins count double today.
+Hello from the edge of the screen.
+I like it here.
+Nyah. No reason.
+Breathe in. Purr out.
+If I fits, I sits.
+What's the next tiny thing?
+You could stand up. Just saying.
+I'm practicing being mysterious.
+A stretch costs nothing.
+Be gentle with yourself today.
+Did you eat something proper?
+I was going to knock something off.
+The notch is cosy this time of day.
+Pat yourself. Or me. Preferably me.
+Thinking about boxes again.
+You look busy. I look adorable.
+Reminder: you're not a machine.
+Look out a window for a moment.
+One thing at a time, nyah.
+Quietly rooting for you >w<
+My schedule: sit, blink, sit.
+Plot twist: everything is okay.
+Rest is part of the work.
+Meow. Translation: hi.
+
+[morning]
+Morning! My fur is still asleep.
+Breakfast first, heroics second.
+New day, fresh paw prints.
+Stretch it out: front, then back.
+Pick one thing that matters today.
+The sun is up and so am I, sadly.
+Drink water before the first big task.
+Morning whiskers report: optimistic.
+Start small. Warm up your paws.
+Did you open the curtains?
+Yawn... oh, hello.
+A good morning has a snack in it.
+I saved you the warm spot.
+Easy start. No need to sprint.
+Today smells promising.
+Tea, coffee, or tuna?
+Sit tall, the day is young.
+Early bird? I prefer early cat.
+Plan three things, finish one with joy.
+Morning purr delivered.
+Fresh brain, use it on the hard bit.
+Hello, sunshine-adjacent person.
+Face washed? I did mine twice.
+Gentle morning, brave afternoon.
+Rise and loaf.
+
+[afternoon]
+Afternoon slump? Walk it off.
+Lunch happened, right?
+Refill that glass, nyah.
+Halfway through. Nicely done.
+The sunbeam hours are precious.
+Sleepy o'clock. I'm an expert.
+Stand up and wiggle for ten seconds.
+Snack check!
+Afternoon me recommends a short nap.
+Finish one small thing before the big one.
+Eyes tired? Look far away.
+Still going. Impressive paws.
+Open a window, let the air in.
+Slow is fine after lunch.
+My tummy says it's treat time.
+Reset your posture, little prawn.
+Pick the easy win now.
+Warm afternoon, heavy eyelids.
+Check your list. Cross something off.
+Deep breath, second wind.
+Don't let the tea go cold.
+A tiny walk fixes big knots.
+You're past the steep part.
+Post-lunch purr engaged.
+Keep it light for a bit.
+
+[evening]
+Evening already? Time sneaks like me.
+Wrap up one thing, leave a note.
+Dinner sounds like a great idea.
+You did stuff today. I saw.
+Lights soft, shoulders softer.
+Evening zoomies loading...
+Save it all before you wander.
+Call it a day soon?
+Something nice after this, promise?
+The evening is for comfy things.
+Write tomorrow's first step down.
+I'm warming up for night mode.
+Good work. Slow blink for you.
+Stretch the day out of your back.
+Eat something kind to your tummy.
+Sunset hours, quiet paws.
+Let the unfinished wait politely.
+A little tidy, a little rest.
+You've earned a cosy seat.
+Count one good thing from today.
+Wind down, nyah.
+Evening patrol complete.
+Screens a bit dimmer would be nice.
+Blanket weather, if you ask me.
+Almost loaf o'clock.
+
+[night]
+It's late. Even cats are yawning.
+One last thing, then bed?
+The night is quiet and so is my purr.
+Your pillow misses you.
+Tired eyes make silly mistakes.
+Sleep now, solve it faster tomorrow.
+Midnight zoomies are for me, not you.
+Moon's up. Water, then bed.
+I'll guard the dark. You rest.
+Dim the screen a little.
+That can wait till morning.
+Yaaawn. Contagious on purpose.
+Night owl and night cat. Soft hello.
+Save your work, sleepy one.
+Blankets are calling your name.
+Counting sheep? I'll chase them.
+Late snacks are small snacks.
+Eyelids heavy? Listen to them.
+Tomorrow-you wants sleep, please.
+Curled up and waiting for bedtime.
+Whisper mode: on.
+Brush your teeth, brush my ego.
+The stars say goodnight-ish.
+Close a few tabs and your eyes.
+Soft paws, late hours.

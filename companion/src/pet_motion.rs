@@ -4,7 +4,7 @@ use std::sync::OnceLock;
 
 use tiny_skia::{FilterQuality, Pixmap, PixmapPaint, Transform};
 use crate::costume::Costume;
-use crate::pet_life::{Life, Scene};
+use crate::pet_life::{Act, Life, Scene};
 use crate::pet_rig::{Face, Pose as Sitting};
 
 const SOURCE: &str = "Nyxie's embedded design art";
@@ -23,6 +23,9 @@ pub enum Reaction {
     Sleepy,
     Affection,
     Showtime,
+    Duck,
+    Perk,
+    Startle,
 }
 
 impl Reaction {
@@ -36,6 +39,7 @@ impl Reaction {
             Self::Sleepy => Sound::Yawn,
             Self::Affection => Sound::Purr,
             Self::Showtime => Sound::Chirp,
+            Self::Duck | Self::Perk | Self::Startle => Sound::Mrrp,
         }
     }
 
@@ -48,6 +52,9 @@ impl Reaction {
             "sleepy" | "yawn" => Some(Self::Sleepy),
             "head scritch" | "scritch" | "pet you" => Some(Self::Affection),
             "costume trick" | "show off" | "show off your costume" => Some(Self::Showtime),
+            "duck" => Some(Self::Duck),
+            "perk up" => Some(Self::Perk),
+            "startle" => Some(Self::Startle),
             _ => None,
         }
     }
@@ -61,6 +68,9 @@ impl Reaction {
             Self::Sleepy => 760.0,
             Self::Affection => 700.0,
             Self::Showtime => 950.0,
+            Self::Duck => 900.0,
+            Self::Perk => 900.0,
+            Self::Startle => 800.0,
         }
     }
 }
@@ -173,7 +183,17 @@ fn draw_idle(
     let cape_sway = f32::from(pose.breath) * 0.7 + f32::from(pose.tail) * 0.1;
     appearance.costume.draw_cape(layer, body, cape_sway, opacity);
     crate::pet_rig::draw(layer, body, pose, appearance.costume.lens_color(), opacity);
-    appearance.costume.draw(layer, body, opacity);
+    let (hx, hy) = crate::pet_rig::head_shift(pose.gaze);
+    appearance.costume.draw(layer, body.pre_translate(hx, hy), opacity);
+}
+
+/// A frame that stays the same until something happens.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Frame {
+    Sitting(Sitting),
+    Asleep,
+    /// Loaf or full stretch.
+    Resting,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -192,6 +212,8 @@ pub struct Motion {
     peek_at: Option<f32>,
     reaction: Option<(Reaction, f32)>,
     life: Life,
+    /// She decided to stroll, to the left or right; the overlay plans the path.
+    stroll: Option<f32>,
 }
 
 impl Default for Motion {
@@ -203,6 +225,7 @@ impl Default for Motion {
             peek_at: None,
             reaction: None,
             life: Life::default(),
+            stroll: None,
         }
     }
 }
@@ -218,9 +241,18 @@ impl Motion {
         self.life.active()
     }
 
-    pub fn update_life(&mut self, now: f32, interrupt: bool, ambient: bool) {
+    pub fn update_life(&mut self, now: f32, interrupt: bool, ambient: bool, night: bool, can_stroll: bool) {
         let ambient = ambient && !self.is_peeking(now) && !self.reacting(now);
-        self.life.update(now, interrupt, ambient);
+        match self.life.update(now, interrupt, ambient, night, can_stroll) {
+            Some(Act::Peek) => self.peek_at = Some(now),
+            Some(Act::Yawn) => self.reaction = Some((Reaction::Sleepy, now)),
+            Some(Act::Stroll) => self.stroll = Some(if self.life.random(2) == 0 { -1.0 } else { 1.0 }),
+            _ => {}
+        }
+    }
+
+    pub fn take_stroll(&mut self) -> Option<f32> {
+        self.stroll.take()
     }
 
     pub fn cancel_play(&mut self) {
@@ -231,7 +263,8 @@ impl Motion {
 
     pub fn update(&mut self, now: f32, sleepy: bool, walking: bool, voice_active: bool) {
         use Activity::*;
-        if voice_active { self.reaction = None; }
+        // A notification startle outlives the bubble that announces it.
+        if voice_active && !matches!(self.reaction, Some((Reaction::Startle, _))) { self.reaction = None; }
         if voice_active || !self.is_peeking(now) {
             self.peek_at = None;
         }
@@ -283,15 +316,18 @@ impl Motion {
         }
     }
 
-    /// The pose when only the sitting idle is on screen, so an unchanged frame can be skipped.
-    pub fn still(&self, now: f32, attention: &Attention, appearance: Appearance) -> Option<Sitting> {
-        (self.activity == Activity::Idle
-            && !self.life.active()
-            && !self.reacting(now)
-            && !self.is_peeking(now)
-            && !attention.active(now)
-            && !appearance.speaking)
-            .then(|| sitting(now, attention, appearance))
+    /// What is on screen when it can be told apart cheaply, so an unchanged frame can be skipped.
+    pub fn still(&self, now: f32, attention: &Attention, appearance: Appearance) -> Option<Frame> {
+        if self.reacting(now) || self.is_peeking(now) || attention.active(now) || appearance.speaking {
+            return None;
+        }
+        match self.activity {
+            _ if self.life.held(now) => Some(Frame::Resting),
+            _ if self.life.active() => None,
+            Activity::Idle => Some(Frame::Sitting(sitting(now, attention, appearance))),
+            Activity::Sleeping if now - self.changed_at >= 480.0 => Some(Frame::Asleep),
+            _ => None,
+        }
     }
 
     pub fn draw(
@@ -355,18 +391,38 @@ impl Motion {
                 Reaction::Sleepy => (-1.3, 0.8, -2.0, 0.0),
                 Reaction::Affection => (-2.4, -1.4, 7.0, 0.0),
                 Reaction::Showtime => (4.0, -7.0, 11.0, -1.0),
+                Reaction::Duck => (0.0, 0.0, -12.0, 0.0),
+                Reaction::Perk => (0.0, 0.0, 9.0, 0.0),
+                Reaction::Startle => (-2.0, -9.0, 15.0, 0.0),
             };
             let body = base.post_rotate_at(tilt * amount, center.0, feet)
                 .post_translate(0.0, hop * amount * size / FIT);
+            // Ducking flattens her toward the ground; perking up stretches her.
+            let height = 1.0 + amount * match kind {
+                Reaction::Duck => -0.16,
+                Reaction::Perk => 0.05,
+                _ => 0.0,
+            };
+            let ground = crate::pet_rig::ground();
+            let body = body.pre_concat(Transform::from_row(1.0, 0.0, 0.0, height, 0.0, ground * (1.0 - height)));
             (body, flick * amount, gaze * amount * 0.28)
         };
         let face = match kind {
-            Reaction::Alert => Face::Surprised,
+            Reaction::Alert | Reaction::Duck | Reaction::Perk | Reaction::Startle => Face::Surprised,
             Reaction::Celebrate | Reaction::Affection | Reaction::Showtime => Face::Happy,
             _ => Face::Neutral,
         };
         let gaze = if reduced { [0.0, 0.0] } else { [appearance.gaze.0 + glance, appearance.gaze.1] };
+        // Degrees the ears fold out (positive) or prick in.
+        let fold = match kind {
+            Reaction::Duck => 16.0,
+            Reaction::Startle => 7.0,
+            Reaction::Perk => -7.0,
+            _ => 0.0,
+        };
+        let fold = if reduced { 0 } else { (fold * amount) as i8 };
         let pose = Sitting {
+            ears: [-fold, fold],
             tail: flick.round() as i8,
             blink,
             face,
@@ -377,7 +433,8 @@ impl Motion {
         };
         appearance.costume.draw_cape(layer, body, if reduced { 0.0 } else { -6.0 * amount }, 1.0);
         crate::pet_rig::draw(layer, body, pose, appearance.costume.lens_color(), 1.0);
-        appearance.costume.draw(layer, body, 1.0);
+        let (hx, hy) = crate::pet_rig::head_shift(pose.gaze);
+        appearance.costume.draw(layer, body.pre_translate(hx, hy), 1.0);
         match kind {
             Reaction::Affection => crate::pet_fx::heart(layer, center, size, progress, reduced),
             Reaction::Showtime => crate::pet_fx::costume_trick(layer, center, size, progress, reduced, appearance.costume),
@@ -478,6 +535,12 @@ pub(crate) fn pose_sheet(costume: Costume) -> Pixmap {
         draw_pose(&mut sheet, pose, center, 154.0, false, costume, 1.0);
     }
     sheet
+}
+
+/// Crouched like a loaf, or in a full stretch.
+pub(crate) fn draw_rest(layer: &mut Pixmap, center: (f32, f32), size: f32, stretched: bool, costume: Costume, opacity: f32) {
+    let pose = if stretched { &poses().stretch } else { &poses().sleep[0] };
+    draw_pose(layer, pose, center, size, false, costume, opacity);
 }
 
 pub(crate) fn draw_nap(layer: &mut Pixmap, center: (f32, f32), size: f32, elapsed: f32, reduced: bool, costume: Costume) {
