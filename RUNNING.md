@@ -20,7 +20,7 @@ To reposition her, drag along an edge and ease the pointer toward a corner; Nyxi
 
 Right-click **Notch style** or open the **Pet** page to choose **Classic**, **Capsule**, **Pixel Arcade**, or **Chisel**. The frame shapes its exposed corners as she moves between monitor edges. Pixel Arcade uses stepped corners and pixelated sprites. Chisel uses angled cuts.
 
-Open **Costumes** to dress Nyxie as one of nine Marvel characters or choose **Classic Nyxie** for her regular look. She keeps the headpiece and outfit while she walks, sleeps, and plays; in the box only the headpiece shows. **Speech bubble** has separate controls for width, text size, and typeface. Those choices and a pinned position are saved locally.
+Open **Costumes** to dress Nyxie as one of nine outfits (Star Ranger, Clockwork Knight, Storm Sailor and others) or choose **Classic Nyxie** for her regular look. She keeps the headpiece and outfit while she walks, sleeps, and plays; in the box only the headpiece shows. **Speech bubble** has separate controls for width, text size, and typeface. Those choices and a pinned position are saved locally.
 
 Nyxie loads transcription after a wake word or new notification. The first command after idle may take a moment while the model loads. You can speak while it loads. To keep the microphone and use bubbles plus cat sounds, turn off **Spoken replies** in Settings.
 

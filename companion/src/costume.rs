@@ -12,29 +12,29 @@ use tiny_skia::{
 pub enum Costume {
     #[default]
     None,
-    CaptainAmerica,
-    IronMan,
-    Thor,
-    Loki,
-    DoctorDoom,
-    ScarletWitch,
-    DoctorStrange,
-    BlackPanther,
-    SpiderMan,
+    StarRanger,
+    ClockworkKnight,
+    StormSailor,
+    ForestTrickster,
+    HoodedAlchemist,
+    CrimsonMage,
+    NightScholar,
+    MoonProwler,
+    RedWeaver,
 }
 
 impl Costume {
     pub const CHOICES: [(Self, &str, &str); 10] = [
         (Self::None, "none", "Classic Nyxie"),
-        (Self::CaptainAmerica, "captain_america", "Captain America"),
-        (Self::IronMan, "iron_man", "Iron Man"),
-        (Self::Thor, "thor", "Thor"),
-        (Self::Loki, "loki", "Loki"),
-        (Self::DoctorDoom, "doctor_doom", "Doctor Doom"),
-        (Self::ScarletWitch, "scarlet_witch", "Scarlet Witch"),
-        (Self::DoctorStrange, "doctor_strange", "Doctor Strange"),
-        (Self::BlackPanther, "black_panther", "Black Panther"),
-        (Self::SpiderMan, "spider_man", "Spider-Man"),
+        (Self::StarRanger, "star_ranger", "Star Ranger"),
+        (Self::ClockworkKnight, "clockwork_knight", "Clockwork Knight"),
+        (Self::StormSailor, "storm_sailor", "Storm Sailor"),
+        (Self::ForestTrickster, "forest_trickster", "Forest Trickster"),
+        (Self::HoodedAlchemist, "hooded_alchemist", "Hooded Alchemist"),
+        (Self::CrimsonMage, "crimson_mage", "Crimson Mage"),
+        (Self::NightScholar, "night_scholar", "Night Scholar"),
+        (Self::MoonProwler, "moon_prowler", "Moon Prowler"),
+        (Self::RedWeaver, "red_weaver", "Red Weaver"),
     ];
 
     pub fn named(key: &str) -> Option<Self> {
@@ -50,8 +50,8 @@ impl Costume {
 
     pub fn lens_color(self) -> Option<[u8; 3]> {
         match self {
-            Self::IronMan => Some([185, 242, 255]),
-            Self::BlackPanther => Some([222, 223, 251]),
+            Self::ClockworkKnight => Some([185, 242, 255]),
+            Self::MoonProwler => Some([222, 223, 251]),
             _ => None,
         }
     }
@@ -63,11 +63,11 @@ impl Costume {
 
     pub fn draw_cape(self, target: &mut Pixmap, canonical: Transform, sway: f32, opacity: f32) {
         let (slot, light, shadow) = match self {
-            Self::Thor => (0, 0xd44050, 0x641a36),
-            Self::Loki => (1, 0x3d7b57, 0x203d33),
-            Self::DoctorDoom => (2, 0x497655, 0x203b31),
-            Self::ScarletWitch => (3, 0xd84466, 0x671c45),
-            Self::DoctorStrange => (4, 0xd4494c, 0x70223d),
+            Self::StormSailor => (0, 0xd44050, 0x641a36),
+            Self::ForestTrickster => (1, 0x3d7b57, 0x203d33),
+            Self::HoodedAlchemist => (2, 0x497655, 0x203b31),
+            Self::CrimsonMage => (3, 0xd84466, 0x671c45),
+            Self::NightScholar => (4, 0xd4494c, 0x70223d),
             _ => return,
         };
         static CAPES: [OnceLock<Pixmap>; 5] = [const { OnceLock::new() }; 5];
@@ -163,15 +163,15 @@ impl Costume {
     ) {
         let (main, trim, cape) = match self {
             Self::None => return,
-            Self::CaptainAmerica => (0x2c56a0, 0xffffff, None),
-            Self::IronMan => (0xb5262c, 0xf2c14e, None),
-            Self::Thor => (0x34415c, 0xc2d1e2, Some(0xd44050)),
-            Self::Loki => (0x2f6b48, 0xeed16a, Some(0x24493a)),
-            Self::DoctorDoom => (0x6f7f8c, 0xc2d1e2, Some(0x3d6b4b)),
-            Self::ScarletWitch => (0xa5274d, 0xff8aa6, Some(0xd84466)),
-            Self::DoctorStrange => (0x2f4f8f, 0xffb368, Some(0xc23f45)),
-            Self::BlackPanther => (0x2b2647, 0xc6a0ff, None),
-            Self::SpiderMan => (0xc7274c, 0x2c56a0, None),
+            Self::StarRanger => (0x2c56a0, 0xffffff, None),
+            Self::ClockworkKnight => (0xb5262c, 0xf2c14e, None),
+            Self::StormSailor => (0x34415c, 0xc2d1e2, Some(0xd44050)),
+            Self::ForestTrickster => (0x2f6b48, 0xeed16a, Some(0x24493a)),
+            Self::HoodedAlchemist => (0x6f7f8c, 0xc2d1e2, Some(0x3d6b4b)),
+            Self::CrimsonMage => (0xa5274d, 0xff8aa6, Some(0xd84466)),
+            Self::NightScholar => (0x2f4f8f, 0xffb368, Some(0xc23f45)),
+            Self::MoonProwler => (0x2b2647, 0xc6a0ff, None),
+            Self::RedWeaver => (0xc7274c, 0x2c56a0, None),
         };
         let shape = |points: &[(f32, f32)], rgb: u32, target: &mut Pixmap| {
             let mut builder = tiny_skia::PathBuilder::new();
@@ -210,45 +210,45 @@ impl Costume {
             shape(&[(0.42, -0.46), (0.3, -0.2), (0.14, -0.3)], trim, target);
         }
         match self {
-            Self::CaptainAmerica => {
+            Self::StarRanger => {
                 shape(&[(0.12, -0.28), (0.18, -0.08), (0.34, -0.06), (0.21, 0.05), (0.26, 0.24), (0.12, 0.12), (-0.02, 0.24), (0.03, 0.05), (-0.1, -0.06), (0.06, -0.08)], trim, target);
                 for (radius, rgb) in [(0.34, 0x0d0b12), (0.30, 0xe74452), (0.22, 0xf8e7dd), (0.15, 0xe74452), (0.09, 0x315c9b)] {
                     disk(-0.28, 0.08, radius, rgb, target);
                 }
             }
-            Self::IronMan => {
+            Self::ClockworkKnight => {
                 shape(&[(-0.38, -0.2), (-0.14, -0.28), (-0.2, -0.06), (-0.46, 0.02)], trim, target);
                 disk(0.12, -0.02, 0.2, trim, target);
                 disk(0.12, -0.02, 0.13, 0x57e5ff, target);
                 disk(0.12, -0.02, 0.06, 0xf4feff, target);
             }
-            Self::Thor => {
+            Self::StormSailor => {
                 for cx in [-0.06, 0.12, 0.3] {
                     disk(cx, -0.05, 0.1, trim, target);
                 }
                 shape(&[(-0.52, 0.1), (-0.22, 0.04), (-0.18, 0.3), (-0.48, 0.36)], 0x8d99ab, target);
                 shape(&[(-0.35, 0.32), (-0.29, 0.31), (-0.24, 0.56), (-0.3, 0.57)], 0x7a4a2a, target);
             }
-            Self::Loki => {
+            Self::ForestTrickster => {
                 shape(&[(-0.1, -0.28), (0.12, 0.0), (0.34, -0.32), (0.28, -0.34), (0.12, -0.14), (-0.04, -0.29)], trim, target);
                 shape(&[(-0.06, -0.02), (0.12, 0.2), (0.3, -0.04), (0.24, -0.06), (0.12, 0.06), (0.0, -0.03)], trim, target);
             }
-            Self::DoctorDoom => {
+            Self::HoodedAlchemist => {
                 disk(0.34, -0.2, 0.12, 0xeed16a, target);
                 disk(-0.1, -0.16, 0.12, 0xeed16a, target);
                 shape(&[(-0.1, -0.18), (0.34, -0.23), (0.34, -0.17), (-0.1, -0.12)], 0xeed16a, target);
             }
-            Self::ScarletWitch => shape(&[(-0.18, -0.26), (0.12, 0.24), (0.42, -0.34), (0.28, -0.3), (0.12, -0.02), (-0.04, -0.28)], trim, target),
-            Self::DoctorStrange => {
+            Self::CrimsonMage => shape(&[(-0.18, -0.26), (0.12, 0.24), (0.42, -0.34), (0.28, -0.3), (0.12, -0.02), (-0.04, -0.28)], trim, target),
+            Self::NightScholar => {
                 shape(&[(-0.3, 0.16), (0.42, 0.06), (0.42, 0.16), (-0.3, 0.27)], 0x8a5a2e, target);
                 disk(0.12, -0.04, 0.17, 0xeed16a, target);
                 disk(0.12, -0.04, 0.08, 0x4fe38a, target);
             }
-            Self::BlackPanther => {
+            Self::MoonProwler => {
                 shape(&[(-0.2, -0.24), (-0.04, 0.02), (0.1, -0.26), (0.22, 0.0), (0.36, -0.3), (0.34, -0.34), (-0.18, -0.26)], trim, target);
                 disk(0.1, 0.12, 0.08, trim, target);
             }
-            Self::SpiderMan => {
+            Self::RedWeaver => {
                 for end in [(-0.34, -0.2), (-0.46, 0.1), (-0.3, 0.4), (0.12, 0.48), (0.46, 0.1), (0.34, -0.3)] {
                     shape(&[(0.12, 0.0), (end.0, end.1), (end.0 + 0.025, end.1 + 0.03)], 0x15121c, target);
                 }
@@ -261,15 +261,15 @@ impl Costume {
     pub fn accent(self) -> Color {
         color(match self {
             Self::None => 0xb6fd35,
-            Self::CaptainAmerica => 0x96c8ff,
-            Self::IronMan => 0x57e5ff,
-            Self::Thor => 0x98cff7,
-            Self::Loki => 0xeed16a,
-            Self::DoctorDoom => 0x8ee899,
-            Self::ScarletWitch => 0xff668c,
-            Self::DoctorStrange => 0xffb368,
-            Self::BlackPanther => 0xc6a0ff,
-            Self::SpiderMan => 0xff6b73,
+            Self::StarRanger => 0x96c8ff,
+            Self::ClockworkKnight => 0x57e5ff,
+            Self::StormSailor => 0x98cff7,
+            Self::ForestTrickster => 0xeed16a,
+            Self::HoodedAlchemist => 0x8ee899,
+            Self::CrimsonMage => 0xff668c,
+            Self::NightScholar => 0xffb368,
+            Self::MoonProwler => 0xc6a0ff,
+            Self::RedWeaver => 0xff6b73,
         })
     }
 
@@ -281,7 +281,7 @@ impl Costume {
         let silver = 0xc2d1e2;
         match self {
             Self::None => {}
-            Self::CaptainAmerica => {
+            Self::StarRanger => {
                 g.panel(
                     &[
                         (31., 36.),
@@ -318,7 +318,7 @@ impl Costume {
                 }
                 g.star(40., 73., 3., 0xf8f0dd);
             }
-            Self::IronMan => {
+            Self::ClockworkKnight => {
                 g.panel(
                     &[
                         (31., 37.),
@@ -373,7 +373,7 @@ impl Costume {
                 g.disk(52., 73., 5.1, 0x42bbeb);
                 g.disk(52., 73., 3.5, 0xcdf9ff);
             }
-            Self::Thor => {
+            Self::StormSailor => {
                 g.panel(
                     &[
                         (37., 57.),
@@ -423,7 +423,7 @@ impl Costume {
                 g.stroke(&[(67., 71.), (73., 81.)], 1.8, 0xa97353);
                 g.panel(&[(63., 69.), (71., 64.), (74., 69.), (66., 74.)], 0x91a6c4);
             }
-            Self::Loki => {
+            Self::ForestTrickster => {
                 g.panel(
                     &[
                         (37., 58.),
@@ -461,7 +461,7 @@ impl Costume {
                 );
                 g.panel(&[(48., 35.), (52., 32.), (56., 35.), (52., 39.)], 0x327962);
             }
-            Self::DoctorDoom => {
+            Self::HoodedAlchemist => {
                 g.panel(
                     &[
                         (27., 38.),
@@ -518,7 +518,7 @@ impl Costume {
                 }
                 g.stroke(&[(43., 63.), (52., 66.), (61., 63.)], 0.9, gold);
             }
-            Self::ScarletWitch => {
+            Self::CrimsonMage => {
                 g.panel(
                     &[
                         (34., 59.),
@@ -558,7 +558,7 @@ impl Costume {
                 );
                 g.panel(&[(52., 66.), (56., 70.), (52., 75.), (48., 70.)], 0xffaec5);
             }
-            Self::DoctorStrange => {
+            Self::NightScholar => {
                 g.panel(
                     &[
                         (29., 50.),
@@ -600,7 +600,7 @@ impl Costume {
                 g.stroke(&[(34., 38.), (35., 31.), (39., 28.)], 1.7, 0xc9c7ca);
                 g.stroke(&[(69., 38.), (68., 31.), (64., 28.)], 1.7, 0xc9c7ca);
             }
-            Self::BlackPanther => {
+            Self::MoonProwler => {
                 g.stroke(
                     &[(34., 38.), (34., 27.), (36., 19.), (44., 29.)],
                     1.7,
@@ -622,7 +622,7 @@ impl Costume {
                     g.panel(&[(x - 2., y), (x + 2., y), (x, y + 6.)], silver);
                 }
             }
-            Self::SpiderMan => {
+            Self::RedWeaver => {
                 g.panel(
                     &[
                         (31., 39.),
@@ -671,7 +671,7 @@ impl Costume {
     fn finish_details(self, g: &mut Garment<'_>) {
         match self {
             Self::None => {}
-            Self::CaptainAmerica => {
+            Self::StarRanger => {
                 g.metal(
                     &[
                         (30., 39.),
@@ -705,7 +705,7 @@ impl Costume {
                 g.stroke(&[(57., 73.), (57.6, 80.)], 2.5, 0xbf2945);
                 g.stroke(&[(34., 67.), (37., 65.), (42., 64.)], 0.8, 0xffbfc4);
             }
-            Self::IronMan => {
+            Self::ClockworkKnight => {
                 g.metal(
                     &[
                         (29., 43.),
@@ -772,7 +772,7 @@ impl Costume {
                 g.stroke(&[(40., 82.), (45., 83.)], 2.5, 0xe3a24b);
                 g.stroke(&[(58., 83.), (64., 82.)], 2.5, 0xe3a24b);
             }
-            Self::Thor => {
+            Self::StormSailor => {
                 g.metal(
                     &[
                         (29., 38.),
@@ -818,7 +818,7 @@ impl Costume {
                     0xd5a884,
                 );
             }
-            Self::Loki => {
+            Self::ForestTrickster => {
                 g.metal(
                     &[
                         (33., 37.),
@@ -867,7 +867,7 @@ impl Costume {
                 g.stroke(&[(41., 70.), (52., 76.), (63., 70.)], 1.1, 0xc08b41);
                 g.panel(&[(52., 68.), (55., 71.), (52., 74.), (49., 71.)], 0xd5ad55);
             }
-            Self::DoctorDoom => {
+            Self::HoodedAlchemist => {
                 g.metal(
                     &[
                         (28., 43.),
@@ -921,7 +921,7 @@ impl Costume {
                 g.panel(&[(40., 74.), (64., 74.), (64., 77.), (40., 77.)], 0x222e2d);
                 g.panel(&[(49., 74.), (55., 74.), (55., 77.), (49., 77.)], 0xc9a465);
             }
-            Self::ScarletWitch => {
+            Self::CrimsonMage => {
                 g.metal(
                     &[
                         (31., 40.),
@@ -976,7 +976,7 @@ impl Costume {
                 g.stroke(&[(45., 65.), (52., 72.), (59., 65.)], 1.3, 0xe77080);
                 g.stroke(&[(47., 76.), (52., 79.), (57., 76.)], 0.9, 0xe77080);
             }
-            Self::DoctorStrange => {
+            Self::NightScholar => {
                 g.metal(
                     &[
                         (25., 55.),
@@ -1007,7 +1007,7 @@ impl Costume {
                 g.stroke(&[(35., 35.), (36., 27.), (41., 25.)], 2.1, 0xede1dc);
                 g.stroke(&[(69., 35.), (68., 27.), (63., 25.)], 2.1, 0xede1dc);
             }
-            Self::BlackPanther => {
+            Self::MoonProwler => {
                 g.metal(
                     &[
                         (28., 40.),
@@ -1059,7 +1059,7 @@ impl Costume {
                 g.stroke(&[(37., 76.), (44., 78.)], 1.2, 0x785ca0);
                 g.stroke(&[(59., 78.), (66., 76.)], 1.2, 0x785ca0);
             }
-            Self::SpiderMan => {
+            Self::RedWeaver => {
                 g.metal(
                     &[
                         (23., 41.),

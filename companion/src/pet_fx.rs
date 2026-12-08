@@ -166,11 +166,11 @@ pub fn costume_trick(
         opacity,
     );
     match costume {
-        Costume::None | Costume::CaptainAmerica => {
+        Costume::None | Costume::StarRanger => {
             ink.star(-0.46, 0.11, 0.075);
             ink.star(0.5, -0.22, 0.045);
         }
-        Costume::IronMan => {
+        Costume::ClockworkKnight => {
             for x in [-0.18, 0.18] {
                 ink.stroke(
                     &[(x - 0.025, 0.25), (x, 0.41), (x + 0.025, 0.25)],
@@ -180,7 +180,7 @@ pub fn costume_trick(
             }
             ink.ring(0.0, 0.17, 0.08, 0.014);
         }
-        Costume::Thor => {
+        Costume::StormSailor => {
             ink.stroke(
                 &[(0.50, -0.34), (0.41, -0.18), (0.53, -0.21), (0.46, -0.04)],
                 0.025,
@@ -188,7 +188,7 @@ pub fn costume_trick(
             );
             ink.star(-0.48, -0.14, 0.038);
         }
-        Costume::Loki => {
+        Costume::ForestTrickster => {
             ink.stroke(
                 &[
                     (-0.48, -0.26),
@@ -201,13 +201,13 @@ pub fn costume_trick(
             );
             ink.star(0.5, -0.23, 0.068);
         }
-        Costume::DoctorDoom | Costume::DoctorStrange => {
+        Costume::HoodedAlchemist | Costume::NightScholar => {
             let x = 0.49;
             ink.ring(x, -0.18, 0.10, 0.021);
             ink.ring(x, -0.18, 0.065, 0.009);
             ink.star(-0.49, -0.09, 0.035);
         }
-        Costume::ScarletWitch => {
+        Costume::CrimsonMage => {
             for x in [-0.47, 0.47] {
                 let y = -0.05;
                 ink.stroke(
@@ -224,7 +224,7 @@ pub fn costume_trick(
                 );
             }
         }
-        Costume::BlackPanther => {
+        Costume::MoonProwler => {
             for offset in [0.0, 0.07, 0.14] {
                 ink.stroke(
                     &[(0.39 + offset, 0.06), (0.464 + offset, -0.12)],
@@ -233,7 +233,7 @@ pub fn costume_trick(
                 );
             }
         }
-        Costume::SpiderMan => {
+        Costume::RedWeaver => {
             ink.stroke(&[(0.35, 0.20), (0.65, -0.28)], 0.014, false);
             ink.stroke(&[(0.58, -0.21), (0.68, -0.16), (0.69, -0.30)], 0.012, false);
             ink.stroke(&[(0.51, -0.06), (0.68, -0.02), (0.72, -0.31)], 0.009, false);
