@@ -2428,7 +2428,7 @@ pub fn preview_motion(dir: &std::path::Path) -> Result<(), Box<dyn std::error::E
     let size = FIT * (w / 330.0).min(h / 181.0);
     let center = (w * 0.5, h * 0.5 + 2.0 * scale);
     let reduced_motion = reduced_motion();
-    // NYXIE_PREVIEW_COSTUME=thor renders the scenes dressed, without changing settings.
+    // NYXIE_PREVIEW_COSTUME=storm_sailor renders the scenes dressed, without changing settings.
     let preview_costume = std::env::var("NYXIE_PREVIEW_COSTUME").ok()
         .and_then(|wanted| Costume::CHOICES.into_iter().find(|(_, key, _)| *key == wanted).map(|(costume, ..)| costume));
 

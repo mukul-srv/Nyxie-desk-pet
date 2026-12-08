@@ -1400,9 +1400,11 @@ pub(crate) fn window_elements(
     if found.len() < 20 {
         let mut children: Vec<isize> = Vec::new();
         unsafe { EnumChildWindows(target.hwnd as _, Some(collect), &mut children as *mut _ as isize) };
+        // Nested child windows repeat each other's controls.
+        let mut seen: std::collections::HashSet<Vec<i32>> = found.iter().filter_map(runtime_id).collect();
         for child in children {
             if let Ok(element) = unsafe { automation.ElementFromHandle(HWND(child as *mut std::ffi::c_void)) } {
-                found.extend(below(&element));
+                found.extend(below(&element).into_iter().filter(|e| runtime_id(e).is_none_or(|id| seen.insert(id))));
             }
         }
     }
@@ -1535,6 +1537,16 @@ pub fn last_foreground_is_notepad(shared: &SharedRef) -> bool {
 pub(crate) fn target_is_foreground(target: &WindowTarget, require_original_title: bool) -> bool {
     use windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
     let foreground = unsafe { GetForegroundWindow() };
+    // An app's embedded browser can hold the focus in a window of its own; it
+    // counts only when the target app's process started it.
+    let pid = crate::win::window_pid(foreground);
+    if foreground as isize != target.hwnd
+        && !require_original_title
+        && crate::win::exe_for_pid(pid).is_some_and(|exe| exe.eq_ignore_ascii_case("msedgewebview2.exe"))
+    {
+        let owner = crate::win::window_pid(target.hwnd as windows_sys::Win32::Foundation::HWND);
+        return crate::win::started_by(pid, owner);
+    }
     foreground as isize == target.hwnd
         && crate::win::exe_for_pid(crate::win::window_pid(foreground))
             .is_some_and(|exe| exe.eq_ignore_ascii_case(&target.exe))

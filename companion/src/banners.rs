@@ -58,9 +58,10 @@ fn write(key: &str, value: Option<u32>) -> bool {
     }
 }
 
-/// App ids become registry key names, so refuse anything that could leave ROOT.
+/// App ids become key paths under ROOT. Classic apps' ids contain backslashes,
+/// which Windows stores as nested keys; empty parts are refused.
 fn valid(app: &str) -> bool {
-    !app.is_empty() && app.len() <= 200 && !app.contains('\\') && !app.chars().any(char::is_control)
+    !app.is_empty() && app.len() <= 200 && !app.split('\\').any(str::is_empty) && !app.chars().any(char::is_control)
 }
 
 pub fn hide(app: &str) {
@@ -94,8 +95,9 @@ pub fn restore() {
 
 #[cfg(test)]
 #[test]
-fn refuses_ids_that_would_escape_the_settings_key() {
+fn accepts_real_app_ids_and_refuses_malformed_ones() {
     assert!(valid("Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"));
-    assert!(!valid("..\\Run"));
+    assert!(valid(r"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe"));
+    assert!(!valid(r"\Run"));
     assert!(!valid(""));
 }

@@ -2,10 +2,11 @@ name: checks
 
 # Advisory checks. Only the jobs whose files changed run; docs-only changes run nothing.
 on:
+  workflow_dispatch:
   pull_request:
     paths-ignore: ["**.md", "docs/**"]
   push:
-    branches: [main] # keeps the build cache warm for later pull requests
+    branches: [main, nyxie]
     paths: ["companion/**", "design/**", ".github/workflows/checks.yml"]
 
 concurrency:
