@@ -135,6 +135,7 @@ fn capture_one(
     let prompted = !quiet && record.at >= crate::server::unix_now().saturating_sub(60)
         && sh.store.prefs.voice_enabled
         && voice_ready;
+    let hide_banners = sh.store.prefs.hide_banners;
     sh.store.notifications.push(record);
     if let Err(e) = sh.store.save_checked() {
         sh.store.notifications.retain(|n| n.id != local_id);
@@ -149,6 +150,16 @@ fn capture_one(
         sh.live.notification_prompt = Some((local_id, crate::server::unix_now() + 60));
     }
     drop(sh);
+
+    // Only after the copy is safely saved.
+    if hide_banners {
+        if let Ok(app) = item.AppInfo().and_then(|app| app.AppUserModelId()) {
+            let app = app.to_string();
+            if !app.starts_with("Mukul.Nyxie") {
+                crate::banners::hide(&app);
+            }
+        }
+    }
 
     // The original notification is removed only after its contents are durably in Nyxie's inbox.
     if quiet || tx

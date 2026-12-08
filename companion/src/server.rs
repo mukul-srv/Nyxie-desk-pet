@@ -778,6 +778,9 @@ fn handle(
                     }
                     updated.whatsapp_contacts = contacts;
                 }
+                if !updated.hide_banners {
+                    crate::banners::restore();
+                }
                 // Settings can remove corrections. Only an explicit correction
                 // turn following an app request can create one.
                 updated.app_name_corrections.retain(|name, app| {

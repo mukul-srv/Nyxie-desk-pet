@@ -371,6 +371,8 @@ html.native ::-webkit-scrollbar-thumb:hover{background:var(--acc)}html.native ::
     <div class="card c12"><h2>Windows notifications <span class="pill" id="notif-access">checking…</span></h2>
       <div class="sub">Nyxie can relay Windows app toast notifications after you grant Windows permission. Captured text stays in Nyxie's local inbox. Windows may show a toast briefly before Nyxie can copy and remove its Action Center entry.</div>
       <div class="row" style="margin-top:14px;flex-wrap:wrap"><button class="pri" onclick="requestNotifications()">Enable notification relay</button><button onclick="toggleNotifications()">Open Nyxie's inbox</button></div>
+      <div class="tog" style="margin-top:12px"><span>Hide Windows pop-ups for apps Nyxie relays</span><div class="switch" data-pref="hide_banners"></div></div>
+      <div class="sub">Changes that app's Windows notification setting after its first relayed message, and puts it back when you switch this off.</div>
       <div class="tog" style="margin-top:10px"><span>Save alerts quietly while coding</span><div class="switch" data-pref="quiet_while_coding"></div></div>
       <div class="sub" id="notif-summary" style="margin-top:10px"></div><div id="notif-list" class="list" style="margin-top:12px;display:none"></div></div>
     <div class="card c12"><h2>Routines</h2>
