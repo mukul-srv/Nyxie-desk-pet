@@ -659,6 +659,7 @@ fn run(cfg: Config) {
             if let Some(text) = fired {
                 sh.store.save();
                 log(&format!("reminder: {text}"));
+                sh.live.spoken_reminder = Some(text.clone());
                 pending_say = Some((
                     Say {
                         text,

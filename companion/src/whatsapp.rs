@@ -199,9 +199,10 @@ fn elements(target: &WindowTarget) -> Result<(ComApartment, Vec<(IUIAutomationEl
     Ok((com, found))
 }
 
-/// Retry while WhatsApp renders.
+/// Retry while WhatsApp renders. A cold WhatsApp takes several seconds to
+/// expose its controls.
 fn wait_for<T>(mut look: impl FnMut() -> Result<Option<T>, String>) -> Result<Option<T>, String> {
-    let deadline = Instant::now() + Duration::from_secs(4);
+    let deadline = Instant::now() + Duration::from_secs(7);
     loop {
         if let Some(found) = look()? {
             return Ok(Some(found));
