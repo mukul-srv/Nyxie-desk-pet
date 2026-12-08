@@ -448,9 +448,51 @@ fn document_text(path: &Path, deadline: Instant) -> Option<String> {
     bounded_output(command, deadline).map(|xml| strip_xml(&xml))
 }
 
-/// Content search over PDF and Office files in the personal folders: newest
-/// first, a few at a time, until the deadline.
-// shortcut: no index, so old files in large libraries can be missed; use the Windows Search index if that bites.
+/// Fixed query; the words arrive in an environment variable and are never code.
+const INDEX_QUERY: &str = r#"
+$ErrorActionPreference='Stop'
+[Console]::OutputEncoding=[Text.Encoding]::UTF8
+$match=($env:NYXIE_TERMS -split ' ' | ForEach-Object { '"' + $_ + '*"' }) -join ' AND '
+$home_url='file:' + ($env:USERPROFILE.Replace([string][char]92,'/') -replace "'","''")
+$scope=('Documents','Desktop','Downloads' | ForEach-Object { "SCOPE='$home_url/$_'" }) -join ' OR '
+$c=New-Object -ComObject ADODB.Connection
+$c.Open("Provider=Search.CollatorDSO;Extended Properties='Application=Windows';")
+$r=$c.Execute("SELECT TOP 4 System.ItemPathDisplay FROM SystemIndex WHERE ($scope) AND (System.FileExtension='.pdf' OR System.FileExtension='.docx' OR System.FileExtension='.xlsx' OR System.FileExtension='.pptx') AND CONTAINS(*,'$match') ORDER BY System.DateModified DESC")
+while(-not $r.EOF){ $r.Fields.Item(0).Value; $r.MoveNext() }
+$c.Close()
+"#;
+
+/// The Windows Search index covers every indexed file however old, in well under
+/// a second. Empty when indexing is off or finds nothing.
+fn indexed_documents(terms: &[String], deadline: Instant) -> Vec<String> {
+    let words: Vec<&str> = terms.iter().map(String::as_str)
+        .filter(|term| !term.is_empty() && term.chars().all(char::is_alphanumeric))
+        .collect();
+    let Some(root) = std::env::var_os("SystemRoot") else { return Vec::new() };
+    if words.is_empty() || words.len() != terms.len() {
+        return Vec::new();
+    }
+    let mut command = Command::new(PathBuf::from(root).join(r"System32\WindowsPowerShell\v1.0\powershell.exe"));
+    // Passed through the environment: command-line quoting would strip the script's quotes.
+    command.args(["-NoProfile", "-NonInteractive", "-Command", "Invoke-Expression $env:NYXIE_QUERY"])
+        .env("NYXIE_QUERY", INDEX_QUERY)
+        .env("NYXIE_TERMS", words.join(" "));
+    let listed = bounded_output(command, deadline.min(Instant::now() + Duration::from_secs(6))).unwrap_or_default();
+    listed.lines()
+        .map(str::trim)
+        .map(Path::new)
+        .filter(|path| document_file(path) && path.is_file())
+        .map(|path| {
+            document_text(path, deadline)
+                .and_then(|text| snippet_hit(path, &text, terms))
+                .unwrap_or_else(|| format!("{}: matched by Windows Search", path.display()))
+        })
+        .collect()
+}
+
+/// Content search over PDF and Office files in the personal folders: the index
+/// first, else newest files first, a few at a time, until the deadline.
+// shortcut: without the index, old files in large libraries can be missed.
 fn search_documents(roots: &[PathBuf], terms: &[String], deadline: Instant, limit: usize) -> Vec<String> {
     let mut dirs: VecDeque<PathBuf> = roots.iter().cloned().collect();
     let mut files = Vec::new();
@@ -605,7 +647,10 @@ pub fn search_files(query: &str, include_contents: bool) -> Result<Vec<String>, 
             .flat_map(|home| ["Documents", "Desktop", "Downloads"].map(|folder| home.join(folder)))
             .collect();
         let terms = tokens.clone();
-        std::thread::spawn(move || search_documents(&personal, &terms, deadline, 4))
+        std::thread::spawn(move || {
+            let indexed = indexed_documents(&terms, deadline);
+            if indexed.is_empty() { search_documents(&personal, &terms, deadline, 4) } else { indexed }
+        })
     });
     let has_rg = Command::new("rg")
         .arg("--version")
@@ -1869,4 +1914,13 @@ pub fn resolve_approval(shared: &SharedRef, confirm: bool) -> Result<String, Str
         "activated {button} in {} after your confirmation",
         pending.target.title
     ))
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "needs this PC's Windows Search index"]
+fn windows_search_index_answers() {
+    let found = indexed_documents(&["the".into()], Instant::now() + Duration::from_secs(8));
+    println!("index returned {} documents", found.len());
+    assert!(!found.is_empty());
 }
