@@ -2447,17 +2447,24 @@ fn chat_turn(
         let Some((recipient, message)) = draft else {
             return Ok(("Say “open WhatsApp and text” followed by the contact name and your message, nyah.".into(), vec![]));
         };
-        let alias = recipient.to_lowercase();
-        let number = shared.lock().ok()
-            .and_then(|sh| sh.store.prefs.whatsapp_contacts.get(&alias).cloned());
-        let Some(number) = number else {
-            return Ok((format!("I don't have a WhatsApp contact called {recipient}. Add their number in Nyxie's Settings under WhatsApp contacts, nyah."), vec![]));
+        let saved = shared.lock().map(|sh| sh.store.prefs.whatsapp_contacts.clone()).unwrap_or_default();
+        use crate::whatsapp::Who;
+        let (name, message, opened) = match crate::whatsapp::who(&saved, &crate::whatsapp::imported(), recipient, message) {
+            Who::Number { name, number, message } => {
+                let opened = crate::desktop::open_whatsapp_draft(&number, &message);
+                (name, message, opened)
+            }
+            Who::Several(names) => {
+                return Ok((format!("Which one: {}? Say the full name, nyah.", names.join(", ")), vec![]));
+            }
+            // Not in any list: let WhatsApp's own search find the chat.
+            Who::Unknown => (recipient.to_owned(), message.to_owned(), crate::whatsapp::draft_by_search(recipient, message)),
         };
-        return Ok(match crate::desktop::open_whatsapp_draft(&number, message) {
+        return Ok(match opened {
             Ok(()) => {
-                let staged = crate::desktop::stage_send(shared, format!("Send to {recipient}: {message}"));
-                let next = if staged { "Check the chat, then say “send it” or “cancel”" } else { "Review it there and press Send" };
-                (format!("I opened WhatsApp for {recipient} with your draft. {next}, Mukul :3"), vec!["open WhatsApp draft".into()])
+                let staged = crate::desktop::stage_send(shared, format!("Send to {name}: {message}"));
+                let next = if staged { "Check the name at the top of the chat, then say “send it” or “cancel”" } else { "Review it there and press Send" };
+                (format!("I opened WhatsApp for {name} with your draft. {next}, Mukul :3"), vec!["open WhatsApp draft".into()])
             }
             Err(error) => (format!("I couldn't open the WhatsApp draft. {error}"), vec![]),
         });

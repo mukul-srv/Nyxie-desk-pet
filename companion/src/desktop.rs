@@ -1456,7 +1456,7 @@ pub(crate) fn target_is_foreground(target: &WindowTarget, require_original_title
         && (!require_original_title || crate::win::window_title(foreground) == target.title)
 }
 
-fn send_unicode_text(text: &str, target: &WindowTarget) -> Result<(), String> {
+pub(crate) fn send_unicode_text(text: &str, target: &WindowTarget) -> Result<(), String> {
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
         INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE,
     };

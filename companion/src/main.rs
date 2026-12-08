@@ -42,6 +42,7 @@ mod sound;
 mod spotify;
 mod store;
 mod voice;
+mod whatsapp;
 mod win;
 
 use std::collections::BTreeSet;

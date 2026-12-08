@@ -388,6 +388,20 @@ pub(crate) fn app_name_correction(request: &str) -> Option<String> {
 pub fn whatsapp_draft(request: &str) -> Option<Option<(&str, &str)>> {
     let mut rest = command_body_raw(request);
     let lower = rest.to_ascii_lowercase();
+    // "send a message to Arpit saying ...", "text Arpit saying ..."
+    if let Some(at) = lower.find(" saying ") {
+        let name_at = ["send a message to ", "send a whatsapp to ", "send a whatsapp message to ", "send message to ", "message ", "text ", "whatsapp "]
+            .iter()
+            .find(|verb| lower.starts_with(*verb))
+            .map(|verb| verb.len());
+        if let Some(start) = name_at.filter(|start| *start < at) {
+            let name = rest[start..at].trim().trim_end_matches(',');
+            let message = rest[at + " saying ".len()..].trim();
+            if !name.is_empty() && !message.is_empty() && !name.eq_ignore_ascii_case("claude") {
+                return Some(Some((name, message)));
+            }
+        }
+    }
     let words = lower.split_whitespace().map(|word| {
         word.trim_matches(|ch: char| !ch.is_alphanumeric() && ch != '\'')
     }).collect::<Vec<_>>();
@@ -580,6 +594,8 @@ mod tests {
         );
         assert_eq!(whatsapp_draft("open WhatsApp and text"), Some(None));
         assert_eq!(whatsapp_draft("don't open WhatsApp and text Arpit hi"), None);
+        assert_eq!(whatsapp_draft("send a message to Arpit Walia saying I'm late"), Some(Some(("Arpit Walia", "I'm late"))));
+        assert_eq!(whatsapp_draft("message Claude saying hi"), None);
         assert_eq!(direct_open_app("open WhatsApp and text Arpit hi"), None);
     }
 

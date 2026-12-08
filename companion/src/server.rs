@@ -148,7 +148,7 @@ fn local_request(req: &Request) -> bool {
         }
     }
     let path = req.url().split('?').next().unwrap_or("");
-    if req.method() == &Method::Post && (matches!(path, "/api/ai/chat" | "/api/ai/confirmation" | "/api/prefs" | "/api/reply-cache/clear" | "/api/pet-reaction" | "/api/pet-scene" | "/api/notch-style" | "/api/pet-look" | "/api/notification-panel/seen" | "/api/routines/forget")
+    if req.method() == &Method::Post && (matches!(path, "/api/ai/chat" | "/api/ai/confirmation" | "/api/prefs" | "/api/reply-cache/clear" | "/api/pet-reaction" | "/api/pet-scene" | "/api/notch-style" | "/api/pet-look" | "/api/notification-panel/seen" | "/api/routines/forget" | "/api/contacts/import")
         || (path.starts_with("/api/notifications/") && path.ends_with("/open-app"))) {
         return header("Content-Type")
             .and_then(|value| value.split(';').next())
@@ -520,6 +520,15 @@ fn handle(
     } else {
         Value::Null
     };
+    if method == Method::Post && path == "/api/contacts/import" {
+        let text = |key: &str| body.get(key).and_then(|v| v.as_str()).unwrap_or("");
+        let reply = match crate::whatsapp::import(text("vcf"), text("country")) {
+            Ok((added, skipped)) => json!({"ok": true, "added": added, "skipped": skipped}),
+            Err(error) => json!({"ok": false, "err": error}),
+        };
+        let _ = req.respond(json_resp(reply, 200));
+        return;
+    }
     let today = win::local_now().date();
     let mut sh = shared.lock().unwrap();
     let mut changed = true;

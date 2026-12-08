@@ -389,6 +389,11 @@ html.native ::-webkit-scrollbar-thumb:hover{background:var(--acc)}html.native ::
         <button type="submit">Save contact</button>
       </form>
       <div id="wa-contacts" class="list" style="margin-top:10px"></div>
+      <p class="sub">Or import a contacts file (.vcf) exported from your phone or Google Contacts. It stays on this PC. Anyone still missing is searched for inside WhatsApp.</p>
+      <div class="row" style="flex-wrap:wrap">
+        <input id="wa-country" aria-label="Country code for numbers without one" placeholder="Country code, e.g. +91" maxlength="5">
+        <input id="wa-vcf" type="file" accept=".vcf,text/vcard" aria-label="Contacts file">
+      </div>
     </div>
   </div>
 </section>
@@ -484,6 +489,15 @@ $("#wa-form").onsubmit=async e=>{
     e.target.reset();
     toast("Contact saved");
   }
+};
+$("#wa-vcf").onchange=async e=>{
+  const file=e.target.files[0];
+  if(!file)return;
+  // Photos make the file huge and are not needed.
+  const vcf=(await file.text()).replace(/^PHOTO.*\r?\n(?:[ \t].*\r?\n)*/gm,"");
+  e.target.value="";
+  const done=await api2("/api/contacts/import",{vcf,country:$("#wa-country").value});
+  toast(done.ok?`Imported ${done.added} contacts, skipped ${done.skipped}`:done.err||"Import failed");
 };
 $("#wa-contacts").onclick=async e=>{
   const index=e.target.closest("[data-wa-remove]")?.dataset.waRemove;
