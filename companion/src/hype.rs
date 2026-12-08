@@ -1,5 +1,6 @@
 //! The hype engine: decides when the pet should say something.
 
+use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 use crate::activity::{Activity, Category, Transition};
@@ -10,7 +11,33 @@ pub struct Say {
     pub text: String,
     pub mood: &'static str,
     pub ms: u32,
-    pub sound: Sound,
+    /// None for idle chatter, which stays silent.
+    pub sound: Option<Sound>,
+}
+
+/// Idle speech bubbles, grouped under `[section]` headers.
+const CHATTER: &str = include_str!("../assets/nyxie/lines.txt");
+/// How many recent bubbles may not repeat; every pool is larger than this.
+const REMEMBERED: usize = 45;
+
+fn section(name: &str) -> impl Iterator<Item = &'static str> + '_ {
+    let mut current = "";
+    CHATTER.lines().map(str::trim).filter(move |line| {
+        if let Some(header) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
+            current = header;
+            return false;
+        }
+        current == name && !line.is_empty() && !line.starts_with('#')
+    })
+}
+
+fn time_of_day(hour: u32) -> &'static str {
+    match hour {
+        5..=11 => "morning",
+        12..=16 => "afternoon",
+        17..=21 => "evening",
+        _ => "night",
+    }
 }
 
 /// Nyxie's short, typed reactions. Placeholders: {name} {label} {m} {task}.
@@ -27,15 +54,6 @@ fn nyxie_lines(kind: &str) -> &'static [&'static str] {
         "code_start" => &[
             "Coding time, {name}. I'll keep watch for the tricky bits :3",
             "Paws ready. Let's make this build behave, nyah.",
-        ],
-        "code_hype" => &[
-            "{m} minutes in, {name}. You're finding your rhythm :3",
-            "Still here with you, nyah. Keep the next step small.",
-        ],
-        "generic" => &[
-            "You've got this, {name} :3",
-            "Tiny steps still count, nyah.",
-            "A little progress is progress >w<",
         ],
         "nudge" => &[
             "{label} has had your attention for {m} minutes, {name}. Ready to switch back?",
@@ -55,6 +73,7 @@ pub struct Hype {
     started: bool,
     last_say: Option<Instant>,
     next_random: Instant,
+    recent: VecDeque<&'static str>,
     milestones_hit: Vec<u64>,
     last_nudge_min: Option<u64>,
     last_track: String,
@@ -75,7 +94,8 @@ impl Hype {
             rng: seed,
             started: false,
             last_say: None,
-            next_random: now + Duration::from_secs(12 * 60),
+            next_random: now + Duration::from_secs(4 * 60),
+            recent: VecDeque::new(),
             milestones_hit: Vec::new(),
             last_nudge_min: None,
             last_track: String::new(),
@@ -111,7 +131,7 @@ impl Hype {
             text,
             mood: "excited",
             ms: 6000,
-            sound: Sound::Meow,
+            sound: Some(Sound::Meow),
         }
     }
 
@@ -127,9 +147,23 @@ impl Hype {
         Duration::from_secs([180, 60, 30][self.level as usize])
     }
 
-    /// Minutes between random hype lines: (min, spread).
+    /// Seconds between idle bubbles: (min, spread). The default level is 3-6 minutes.
     fn random_window(&self) -> (u64, usize) {
-        [(25, 16), (12, 9), (6, 5)][self.level as usize]
+        [(600, 481), (180, 181), (90, 91)][self.level as usize]
+    }
+
+    /// An idle bubble for what the user is doing or for the time of day.
+    fn chatter(&mut self, category: Category, hour: u32) -> &'static str {
+        let pool: Vec<&'static str> = section(category.as_str())
+            .chain(section(time_of_day(hour)))
+            .filter(|line| !self.recent.contains(line))
+            .collect();
+        let line = pool[self.rand(pool.len())];
+        self.recent.push_back(line);
+        if self.recent.len() > REMEMBERED {
+            self.recent.pop_front();
+        }
+        line
     }
 
     fn rand(&mut self, n: usize) -> usize {
@@ -151,7 +185,7 @@ impl Hype {
             text,
             mood,
             ms,
-            sound: crate::sound::for_mood(mood),
+            sound: Some(crate::sound::for_mood(mood)),
         })
     }
 
@@ -178,6 +212,7 @@ impl Hype {
         music: &Music,
         hour: u32,
         day: u32,
+        may_chat: bool,
     ) -> Option<Say> {
         // 1. Greeting on startup (always).
         if !self.started {
@@ -268,21 +303,81 @@ impl Hype {
             return self.emit(now, text, "sleepy", 7000);
         }
 
-        // 7. Random hype every 12-20 minutes.
-        if now >= self.next_random && act.category != Category::Away {
-            let (base, spread) = self.random_window();
-            let mins = base + self.rand(spread) as u64;
-            self.next_random = now + Duration::from_secs(mins * 60);
-            if self.can_talk(now) {
-                let text = if act.category == Category::Code {
-                    self.line("code_hype", Some(act), minutes, "")
-                } else {
-                    self.line("generic", Some(act), minutes, "")
-                };
-                return self.emit(now, text, "excited", 6000);
+        // 7. Idle chatter: typed only, and never over something else.
+        if now >= self.next_random {
+            if !may_chat || !self.can_talk(now) {
+                self.next_random = now + Duration::from_secs(10);
+                return None;
             }
+            let (base, spread) = self.random_window();
+            let wait = base + self.rand(spread) as u64;
+            self.next_random = now + Duration::from_secs(wait);
+            self.last_say = Some(now);
+            let text = self.chatter(act.category, hour).to_string();
+            let ms = (2500 + text.len() as u32 * 60).min(8000);
+            return Some(Say { text, mood: "idle", ms, sound: None });
         }
 
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SECTIONS: [&str; 13] = [
+        "code", "browse", "video", "social", "chat", "music", "game", "away", "other",
+        "morning", "afternoon", "evening", "night",
+    ];
+
+    #[test]
+    fn chatter_lines_are_plentiful_short_and_unique() {
+        let mut all = std::collections::HashSet::new();
+        for name in SECTIONS {
+            let lines: Vec<_> = section(name).collect();
+            assert!(lines.len() >= 25, "{name}: {}", lines.len());
+            for line in lines {
+                assert!(line.chars().count() <= 60 && !line.contains('{'), "{line}");
+                assert!(all.insert(line), "repeated: {line}");
+            }
+        }
+        assert!(all.len() >= 350, "{}", all.len());
+        assert!(25 * 2 > REMEMBERED);
+    }
+
+    #[test]
+    fn bubbles_match_the_moment_and_do_not_repeat_soon() {
+        let mut hype = Hype::new(String::new(), Instant::now());
+        let mut said = Vec::new();
+        for _ in 0..300 {
+            let line = hype.chatter(Category::Game, 23);
+            assert!(section("game").chain(section("night")).any(|l| l == line), "{line}");
+            assert!(!said.iter().rev().take(REMEMBERED).any(|&l| l == line), "{line}");
+            said.push(line);
+        }
+    }
+
+    #[test]
+    fn idle_bubbles_come_every_three_to_six_minutes_and_wait_when_blocked() {
+        let start = Instant::now();
+        let mut hype = Hype::new(String::new(), start);
+        hype.started = true;
+        let act = crate::activity::classify(None, Duration::ZERO);
+        let music = Music::default();
+        let mut times = Vec::new();
+        for second in 0..3600 {
+            let now = start + Duration::from_secs(second);
+            let blocked = (1000..1600).contains(&second);
+            if let Some(say) = hype.tick(now, &act, 0, None, &music, 14, 1, !blocked) {
+                assert!(say.sound.is_none() && !blocked);
+                times.push(second);
+            }
+        }
+        assert!(times.len() >= 8, "{times:?}");
+        for pair in times.windows(2) {
+            let gap = pair[1] - pair[0];
+            assert!(gap >= 180 && (gap <= 370 || pair[0] < 1600 && pair[1] >= 1600), "{times:?}");
+        }
     }
 }

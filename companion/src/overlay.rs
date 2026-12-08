@@ -148,6 +148,8 @@ struct Feed {
     look_updates: Vec<LookUpdate>,
     cat_sounds: bool,
     playful_idle: bool,
+    /// Set by the overlay: an idle bubble would be unwelcome right now.
+    busy: bool,
 }
 
 #[derive(Clone)]
@@ -162,6 +164,9 @@ impl Overlay {
         if let Ok(mut feed) = self.0.lock() {
             feed.style = Some(style);
         }
+    }
+    pub fn busy(&self) -> bool {
+        self.0.lock().is_ok_and(|feed| feed.busy)
     }
     pub fn react(&self, reaction: Reaction) {
         if let Ok(mut feed) = self.0.lock() {
@@ -2094,6 +2099,9 @@ impl Pet {
             self.hidden_until = None;
         }
         let visible = !self.fs_hidden && self.hidden_until.is_none();
+        let busy = !visible || self.prefs.quiet || self.dragging || self.bubble.is_some()
+            || matches!(self.voice_status.as_str(), "listening" | "thinking" | "speaking");
+        if let Ok(mut feed) = feed.lock() { feed.busy = busy; }
         let was_visible = self.alpha * 255.0 >= 0.5;
         self.alpha = approach(self.alpha, if visible { 1.0 } else { 0.0 }, dt, 110.0);
 

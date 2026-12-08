@@ -439,6 +439,9 @@ fn run(cfg: Config) {
         let committed = tracker.current().clone();
         let minutes = tracker.minutes(now);
         let (hour, day) = win::local_hour_and_day();
+        // Idle bubbles stay out of focus mode and anything already on screen.
+        let may_chat = shared.lock().unwrap().live.focus_until <= server::unix_now()
+            && pet.as_ref().is_none_or(|p| !p.busy());
 
         if let Some(mut s) = hype.tick(
             now,
@@ -448,6 +451,7 @@ fn run(cfg: Config) {
             &np.music,
             hour,
             day,
+            may_chat,
         ) {
             s.text = nyxie::vary_opener(&s.text);
             log(&format!("say [{}]: {}", s.mood, s.text));
@@ -523,7 +527,7 @@ fn run(cfg: Config) {
                             text,
                             mood,
                             ms: say_ms,
-                            sound: sound::for_mood(mood),
+                            sound: Some(sound::for_mood(mood)),
                         },
                         now,
                     ))
@@ -556,7 +560,7 @@ fn run(cfg: Config) {
                             text,
                             mood: "focus",
                             ms: 5000,
-                            sound: sound::Sound::Meow,
+                            sound: Some(sound::Sound::Meow),
                         },
                         now,
                     ));
@@ -605,7 +609,7 @@ fn run(cfg: Config) {
                     text,
                     mood: "surprised",
                     ms: if listening_for_reply { 60_000 } else { 9_000 },
-                    sound: sound::Sound::Mrrp,
+                    sound: Some(sound::Sound::Mrrp),
                 },
                 now,
             ));
@@ -669,7 +673,7 @@ fn run(cfg: Config) {
                         text,
                         mood: "surprised",
                         ms: 9000,
-                        sound: sound::Sound::Meow,
+                        sound: Some(sound::Sound::Meow),
                     },
                     now,
                 ));
@@ -696,7 +700,7 @@ fn run(cfg: Config) {
                                 text,
                                 mood: "angry",
                                 ms: 4000,
-                                sound: sound::Sound::Hiss,
+                                sound: Some(sound::Sound::Hiss),
                             },
                             now,
                         ));
@@ -843,8 +847,8 @@ fn run(cfg: Config) {
 
         if let Some((s, _)) = &pending_say {
             if spoken.as_deref() != Some(s.text.as_str()) {
-                if prefs.sounds {
-                    sound::play(s.sound);
+                if let Some(cry) = s.sound.filter(|_| prefs.sounds) {
+                    sound::play(cry);
                 }
                 spoken = Some(s.text.clone());
             }
