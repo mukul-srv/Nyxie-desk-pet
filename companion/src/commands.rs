@@ -72,6 +72,9 @@ const STARTS: &[&str] = &[
     "remind me",
     "set a reminder",
     "set reminder",
+    "set an alarm",
+    "create a reminder",
+    "wake me",
     "reminder to",
     "add ",
     "put ",
@@ -126,6 +129,11 @@ const FILLERS: &[&str] = &[
     "ok nyxie",
     "okay nyxie",
     "nyxie",
+    "hey nyx",
+    "hey nixie",
+    "nyx",
+    "nixie",
+    "hey",
     "ok",
     "okay",
     "so",
@@ -318,20 +326,28 @@ fn when(rest: &str, now: &Now) -> (String, String, String, u32, bool, bool) {
     while i < words.len() {
         let cur = w(i).unwrap_or("");
         match cur {
-            "this" | "in" | "the"
+            "this" | "in"
                 if matches!(
-                    w(i + 1),
+                    w(if w(i + 1) == Some("the") { i + 2 } else { i + 1 }),
                     Some("morning") | Some("afternoon") | Some("evening")
                 ) =>
             {
-                part = Some(match w(i + 1) {
+                let used = if w(i + 1) == Some("the") { 3 } else { 2 };
+                part = Some(match w(i + used - 1) {
                     Some("morning") => 9,
                     Some("afternoon") => 15,
                     _ => 19,
                 });
-                keep[i..i + 2].iter_mut().for_each(|k| *k = false);
-                i += 2;
+                keep[i..i + used].iter_mut().for_each(|k| *k = false);
+                i += used;
                 continue;
+            }
+            "noon" | "midnight" => {
+                at = Some((if cur == "noon" { 12 } else { 0 }, 0, true));
+                keep[i] = false;
+                if i > 0 && w(i - 1) == Some("at") {
+                    keep[i - 1] = false;
+                }
             }
             "in" if w(i + 1) == Some("half")
                 && w(i + 2) == Some("an")
@@ -384,7 +400,8 @@ fn when(rest: &str, now: &Now) -> (String, String, String, u32, bool, bool) {
                 keep[i] = false;
             }
             "at" | "by" | "around" => {
-                if let Some((h, m, exp, used)) = w(i + 1).and_then(|t| clock(t, w(i + 2))) {
+                // "look at a house" is not one o'clock.
+                if let Some((h, m, exp, used)) = w(i + 1).filter(|t| !matches!(*t, "a" | "an")).and_then(|t| clock(t, w(i + 2))) {
                     at = Some((h, m, exp));
                     keep[i..i + 1 + used].iter_mut().for_each(|k| *k = false);
                     i += 1 + used;
@@ -419,13 +436,17 @@ fn when(rest: &str, now: &Now) -> (String, String, String, u32, bool, bool) {
             }
             _ => {
                 // bare "6pm" / "18:30" without "at"
-                if cur.ends_with("am")
+                let spaced = matches!(w(i + 1), Some("am" | "pm"));
+                if spaced
+                    || cur.ends_with("am")
                     || cur.ends_with("pm")
                     || (cur.contains(':') && cur.len() <= 5)
                 {
-                    if let Some((h, m, exp, _)) = clock(cur, None) {
+                    if let Some((h, m, exp, used)) = clock(cur, w(i + 1)) {
                         at = Some((h, m, exp));
-                        keep[i] = false;
+                        keep[i..i + used].iter_mut().for_each(|k| *k = false);
+                        i += used;
+                        continue;
                     }
                 }
             }
@@ -883,7 +904,7 @@ fn parse_clause(c: &str, now: &Now) -> Option<Vec<Cmd>> {
                 .trim_end_matches(" habit")
                 .trim_end_matches(" task")
                 .trim();
-            if q.len() >= 2 {
+            if q.len() >= 2 && !vague(q) {
                 return Some(vec![Cmd::Did {
                     query: q.to_string(),
                 }]);
@@ -928,10 +949,22 @@ fn parse_clause(c: &str, now: &Now) -> Option<Vec<Cmd>> {
         "set a reminder ",
         "set reminder to ",
         "reminder to ",
+        "add a reminder to ",
+        "add a reminder for ",
+        "add reminder to ",
+        "create a reminder to ",
+        "create a reminder for ",
+        "set an alarm for ",
+        "wake me up ",
     ] {
         if let Some(rest) = c.strip_prefix(head) {
             let (text, date, time, every_min, daily, guessed) = when(rest, now);
             if text.len() < 2 {
+                return None;
+            }
+            // A date we cannot parse must not silently become "in 30 minutes".
+            let unparsed = ["day", "days", "week", "weeks", "month", "months", "year", "couple"];
+            if guessed && text.split_whitespace().any(|word| unparsed.contains(&word)) {
                 return None;
             }
             return Some(vec![Cmd::Remind {
@@ -957,6 +990,9 @@ fn parse_clause(c: &str, now: &Now) -> Option<Vec<Cmd>> {
             " finished",
         ] {
             if let Some(q) = r.strip_suffix(s) {
+                if vague(q.trim()) {
+                    return None;
+                }
                 return Some(vec![Cmd::Done {
                     query: q.trim().to_string(),
                 }]);
@@ -981,19 +1017,7 @@ fn parse_clause(c: &str, now: &Now) -> Option<Vec<Cmd>> {
                 .trim_end_matches(" task")
                 .trim();
             // "I finished it / that / everything": not a task name, let the brain answer.
-            if q.chars().count() < 3
-                || [
-                    "it",
-                    "that",
-                    "this",
-                    "them",
-                    "everything",
-                    "all",
-                    "work",
-                    "today",
-                ]
-                .contains(&q)
-            {
+            if q.chars().count() < 3 || vague(q) {
                 return None;
             }
             return Some(vec![Cmd::Done {
@@ -1004,9 +1028,14 @@ fn parse_clause(c: &str, now: &Now) -> Option<Vec<Cmd>> {
     parse_task(c, now)
 }
 
+/// "I did it" names nothing; matching it as a substring would tick a random item.
+fn vague(q: &str) -> bool {
+    ["it", "that", "this", "them", "everything", "all", "work", "today", "you", "so", "one"].contains(&q)
+}
+
 /// All commands in `text`, or None if any part isn't a command (then the LLM handles it).
 pub fn parse(text: &str, now: &Now) -> Option<Vec<Cmd>> {
-    let s = normalize(text);
+    let s = normalize(crate::intent::command_body_raw(text));
     if s.is_empty() || text.lines().filter(|l| !l.trim().is_empty()).count() > 2 {
         return None;
     }
@@ -1713,5 +1742,27 @@ mod tests {
     fn not_commands_go_to_the_llm() {
         assert!(parse("how are you doing today", &now()).is_none());
         assert!(parse("add 5 minutes to the timer", &now()).is_none());
+    }
+
+    #[test]
+    fn everyday_english_does_the_right_thing() {
+        for vague in ["I did it!", "mark it as done", "I'm done with you"] {
+            assert!(parse(vague, &now()).is_none(), "{vague}");
+        }
+        for (said, at) in [
+            ("set a reminder for 5 pm to call mom", "17:00"),
+            ("Nixie, add a reminder to call mom at 5 pm", "17:00"),
+            ("Hey, Nyx, remind me to call mom at noon", "12:00"),
+        ] {
+            match parse(said, &now()).as_deref() {
+                Some([Cmd::Remind { text, time, .. }]) => assert_eq!((text.as_str(), time.as_str()), ("call mom", at), "{said}"),
+                other => panic!("{said}: {other:?}"),
+            }
+        }
+        match parse("remind me to look at a house at 6 pm", &now()).as_deref() {
+            Some([Cmd::Remind { text, .. }]) => assert_eq!(text, "look at a house"),
+            other => panic!("{other:?}"),
+        }
+        assert!(parse("remind me to pay rent in 2 days", &now()).is_none());
     }
 }
