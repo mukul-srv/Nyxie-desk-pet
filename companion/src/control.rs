@@ -107,7 +107,8 @@ pub fn parse(request: &str) -> Option<Act<'_>> {
     let mut end = lower.len();
     let mut named = false;
     for suffix in [" button", " link", " tab", " option", " menu"] {
-        if lower[start..end].ends_with(suffix) {
+        // "new tab" is the control's whole name, not "new" plus the word tab.
+        if lower[start..end].ends_with(suffix) && !matches!(&lower[start..end - suffix.len()], "new" | "close" | "reopen") {
             end -= suffix.len();
             named = true;
             break;
@@ -222,13 +223,25 @@ pub(crate) fn activate_control(element: &IUIAutomationElement) -> Result<(), Str
 fn controls(target: &WindowTarget, mut keep: impl FnMut(&IUIAutomationElement, String)) -> Result<crate::desktop::ComApartment, String> {
     let (com, all) = window_elements(target)?;
     for element in all {
-        if !clickable(&element) {
+        // Hidden controls (a window's system menu) have no area on screen.
+        let shown = unsafe { element.CurrentBoundingRectangle() }.is_ok_and(|r| r.right > r.left && r.bottom > r.top);
+        if !shown || !clickable(&element) {
             continue;
         }
         let Ok(name) = (unsafe { element.CurrentName() }) else { continue };
         keep(&element, name.to_string());
     }
     Ok(com)
+}
+
+/// Whether exactly one harmless control has this name, without touching the app.
+pub fn sees(shared: &SharedRef, wanted: &str) -> bool {
+    let target = shared.lock().ok().and_then(|sh| sh.live.last_foreground.clone());
+    let Some(target) = target.filter(|target| !guarded_app(&target.exe) && !risky(wanted)) else {
+        return false;
+    };
+    let mut matches = 0;
+    controls(&target, |_, name| matches += usize::from(rank(&name, wanted) == Some(0) && !risky(&name))).is_ok() && matches == 1
 }
 
 pub fn click(shared: &SharedRef, wanted: &str) -> Result<Outcome, String> {
@@ -320,6 +333,8 @@ pub fn run(shared: &SharedRef, act: &Act) -> Result<Outcome, String> {
 #[cfg(test)]
 #[test]
 fn reads_clicks_and_keys_and_guards_risky_ones() {
+    assert!(matches!(parse("click new tab"), Some(Act::Click("new tab"))));
+    assert!(matches!(parse("click the Downloads tab"), Some(Act::Click("Downloads"))));
     assert_eq!(parse("click on the Save button"), Some(Act::Click("Save")));
     assert_eq!(parse("Nyxie, click New Chat"), Some(Act::Click("New Chat")));
     assert_eq!(parse("press enter"), Some(Act::Key("enter")));

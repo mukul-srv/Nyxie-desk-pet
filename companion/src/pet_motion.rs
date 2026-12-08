@@ -2,9 +2,10 @@
 
 use std::sync::OnceLock;
 
-use tiny_skia::{FilterQuality, IntRect, Pixmap, PixmapPaint, Transform};
+use tiny_skia::{FilterQuality, Pixmap, PixmapPaint, Transform};
 use crate::costume::Costume;
 use crate::pet_life::{Life, Scene};
+use crate::pet_rig::{Face, Pose as Sitting};
 
 const SOURCE: &str = "Nyxie's embedded design art";
 pub const CANONICAL_PNG: &[u8] = include_bytes!("../../design/canonical_pose.png");
@@ -108,93 +109,6 @@ impl Attention {
     }
 }
 
-struct Rig {
-    canonical: Pixmap,
-    body: Pixmap,
-    tail: Pixmap,
-    eyes_open: EyeRig,
-    eyes_closed: Pixmap,
-    mouth: Pixmap,
-}
-
-/// The source has transparent pupil cutouts. Recover their alpha and fill only
-/// those pixels from nearby orange artwork. The lid silhouette stays in place.
-struct EyeRig {
-    neutral: Pixmap,
-    apertures: Pixmap,
-    pupils: Vec<u8>,
-}
-
-impl EyeRig {
-    // All parts are registered on the same 384 px square.
-    const X: i32 = 122;
-    const Y: i32 = 152;
-    const W: usize = 134;
-    const H: usize = 35;
-
-    fn new(sprite: &Pixmap) -> Self {
-        let bounds = IntRect::from_xywh(Self::X, Self::Y, Self::W as u32, Self::H as u32).unwrap();
-        let neutral = sprite.clone_rect(bounds).expect(SOURCE);
-        let mut apertures = neutral.clone();
-        let mut pupils = vec![0; Self::W * Self::H];
-        for (left, right) in [(146, 173), (211, 236)] {
-            let left = left - Self::X as usize;
-            let right = right - Self::X as usize;
-            for y in 0..Self::H {
-                let row = y * Self::W;
-                let a = &neutral.data()[(row + left) * 4..(row + left + 1) * 4];
-                let b = &neutral.data()[(row + right) * 4..(row + right + 1) * 4];
-                if a[3].min(b[3]) < 24 { continue; }
-                for x in left + 1..right {
-                    let fill = std::array::from_fn::<_, 4, _>(|channel| {
-                        let t = (x - left) as f32 / (right - left) as f32;
-                        (f32::from(a[channel]) * (1.0 - t) + f32::from(b[channel]) * t).round() as u8
-                    });
-                    let pixel = (row + x) * 4;
-                    let original_alpha = neutral.data()[pixel + 3];
-                    if original_alpha >= fill[3] { continue; }
-                    let missing = u16::from(fill[3] - original_alpha);
-                    pupils[row + x] = (missing * 255 / u16::from(fill[3])) as u8;
-                    apertures.data_mut()[pixel..pixel + 4].copy_from_slice(&fill);
-                }
-            }
-        }
-        // The pupils continue behind the eyelid. Extend their top profile so a
-        // downward look cannot reveal a detached black spot under the lid.
-        let pupil_top = (160 - Self::Y) as usize;
-        for y in 0..pupil_top {
-            let (upper, profile) = pupils.split_at_mut(pupil_top * Self::W);
-            upper[y * Self::W..(y + 1) * Self::W].copy_from_slice(&profile[..Self::W]);
-        }
-        Self { neutral, apertures, pupils }
-    }
-
-    fn draw(&self, layer: &mut Pixmap, paint: &PixmapPaint, pose: Transform, gaze: (f32, f32), tint: Option<[u8; 3]>) {
-        let dx = (gaze.0.clamp(-1.0, 1.0) * 13.0).round() as i32;
-        let dy = (gaze.1.clamp(-1.0, 1.0) * 4.0).round() as i32;
-        let transform = Transform::from_translate(Self::X as f32, Self::Y as f32).post_concat(pose);
-        if dx == 0 && dy == 0 && tint.is_none() {
-            layer.draw_pixmap(0, 0, self.neutral.as_ref(), paint, transform, None);
-            return;
-        }
-        let mut eyes = if dx == 0 && dy == 0 { self.neutral.clone() } else { self.apertures.clone() };
-        for (i, pixel) in eyes.data_mut().chunks_exact_mut(4).enumerate() {
-            let x = (i % Self::W) as i32 - dx;
-            let y = ((i / Self::W) as i32 - dy).max(0);
-            if pixel[3] == 0 { continue; }
-            if (dx != 0 || dy != 0) && (0..Self::W as i32).contains(&x) && y < Self::H as i32 {
-                let coverage = 255 - u16::from(self.pupils[y as usize * Self::W + x as usize]);
-                for channel in pixel.iter_mut() { *channel = (u16::from(*channel) * coverage / 255) as u8; }
-            }
-            if let Some(tint) = tint {
-                let brightness = u16::from(pixel[0].max(pixel[1]).max(pixel[2]));
-                for (channel, value) in pixel[..3].iter_mut().zip(tint) { *channel = (u16::from(value) * brightness / 255) as u8; }
-            }
-        }
-        layer.draw_pixmap(0, 0, eyes.as_ref(), paint, transform, None);
-    }
-}
-
 fn sprite(bytes: &[u8]) -> Pixmap {
     let image = image::load_from_memory_with_format(bytes, image::ImageFormat::Png).expect(SOURCE);
     let image = image
@@ -212,18 +126,6 @@ fn sprite(bytes: &[u8]) -> Pixmap {
     pixmap
 }
 
-fn rig() -> &'static Rig {
-    static RIG: OnceLock<Rig> = OnceLock::new();
-    RIG.get_or_init(|| Rig {
-        canonical: sprite(CANONICAL_PNG),
-        body: sprite(include_bytes!("../../design/parts/body.png")),
-        tail: sprite(include_bytes!("../../design/parts/tail.png")),
-        eyes_open: EyeRig::new(&sprite(include_bytes!("../../design/parts/eyes_open.png"))),
-        eyes_closed: sprite(include_bytes!("../../design/parts/eyes_closed.png")),
-        mouth: sprite(include_bytes!("../../design/parts/mouth.png")),
-    })
-}
-
 #[derive(Clone, Copy)]
 pub struct Appearance {
     /// Normalized pointer direction, smoothed by the overlay.
@@ -231,6 +133,26 @@ pub struct Appearance {
     pub speaking: bool,
     pub reduced_motion: bool,
     pub costume: Costume,
+    pub face: Face,
+}
+
+/// Maps the rig's 384 px square onto the notch.
+fn on_screen(center: (f32, f32), size: f32) -> Transform {
+    let scale = size / crate::pet_rig::CANVAS;
+    Transform::from_scale(scale, scale).post_translate(center.0 - size * 0.5, center.1 - size * 0.5)
+}
+
+fn sitting(now: f32, attention: &Attention, appearance: Appearance) -> Sitting {
+    if appearance.reduced_motion {
+        return Sitting { face: appearance.face, ..Default::default() };
+    }
+    let mut pose = crate::pet_rig::idle(now, attention.lift(now));
+    pose.face = appearance.face;
+    if appearance.speaking && !attention.active(now) {
+        pose.talk = ((0.5 + 0.5 * (now / 90.0).sin()) * 4.0).round() as u8;
+    }
+    pose.gaze = [appearance.gaze.0, appearance.gaze.1].map(|look| (look.clamp(-1.0, 1.0) * 4.0).round() as i8);
+    pose
 }
 
 fn draw_idle(
@@ -242,66 +164,16 @@ fn draw_idle(
     appearance: Appearance,
     opacity: f32,
 ) {
-    let art = rig();
-    let scale = size / art.canonical.width() as f32;
-    let base = Transform::from_scale(scale, scale)
-        .post_translate(center.0 - size * 0.5, center.1 - size * 0.5);
-    let mut paint = PixmapPaint::default();
-    paint.quality = FilterQuality::Bilinear;
-    paint.opacity = opacity;
-    if appearance.reduced_motion {
-        appearance.costume.draw_cape(layer, base, 0.0, opacity);
-        if attention.listening || appearance.costume.lens_color().is_some() {
-            for part in [&art.tail, &art.body, &art.mouth] {
-                layer.draw_pixmap(0, 0, part.as_ref(), &paint, base, None);
-            }
-            art.eyes_open.draw(layer, &paint, base, (0.0, 0.0), appearance.costume.lens_color());
-        } else {
-            layer.draw_pixmap(0, 0, art.canonical.as_ref(), &paint, base, None);
-        }
-        appearance.costume.draw(layer, base, opacity);
-        return;
-    }
-
-    let lift = attention.lift(now);
-    let breath = (now / 670.0).sin() * (1.0 - lift) * 0.009;
-    let feet = center.1 + size * 0.396;
-    let stretch = 1.0 + breath + lift * 0.065;
-    let pose = base
-        .post_scale(1.0, stretch)
-        .post_translate(0.0, feet * (1.0 - stretch));
-    let tail_angle = (now / 300.0).sin() * (1.0 - lift) * 2.0 + lift * 9.0;
-    let tail = pose.post_rotate_at(tail_angle, center.0 - size * 0.17, feet - size * 0.046);
-    let blink = !attention.active(now) && (now + 3000.0).rem_euclid(4100.0) < 110.0;
-    let eye_height = 1.0 + lift * 0.36;
-    let eye_center = (center.1 - size * 0.053 - feet) * stretch + feet;
-    let eye_pose = pose
-        .post_scale(1.0, eye_height)
-        .post_translate(0.0, eye_center * (1.0 - eye_height));
-    let mouth_pose = if appearance.speaking && !attention.active(now) {
-        let height = 1.0 + (0.5 + 0.5 * (now / 90.0).sin()) * 0.8;
-        // Scale around the top of the small painted mouth to leave the eyes clear.
-        let lip = (center.1 - size * 0.022 - feet) * stretch + feet;
-        pose.post_scale(1.0, height)
-            .post_translate(0.0, lip * (1.0 - height))
-    } else {
-        pose
-    };
-    let cape_sway = (now / 430.0).sin() * (1.25 + lift);
-    appearance.costume.draw_cape(layer, pose, cape_sway, opacity);
-    for (part, transform) in [
-        (&art.tail, tail),
-        (&art.body, pose),
-        (&art.mouth, mouth_pose),
-    ] {
-        layer.draw_pixmap(0, 0, part.as_ref(), &paint, transform, None);
-    }
-    if blink {
-        layer.draw_pixmap(0, 0, art.eyes_closed.as_ref(), &paint, eye_pose, None);
-    } else {
-        art.eyes_open.draw(layer, &paint, eye_pose, appearance.gaze, appearance.costume.lens_color());
-    }
-    appearance.costume.draw(layer, pose, opacity);
+    let pose = sitting(now, attention, appearance);
+    // Breathing and listening stretch her up from the ground.
+    let lift = f32::from(pose.lift) / 16.0;
+    let stretch = 1.0 + f32::from(pose.breath) * 0.005 + lift * 0.065;
+    let body = Transform::from_row(1.0, 0.0, 0.0, stretch, 0.0, crate::pet_rig::ground() * (1.0 - stretch))
+        .post_concat(on_screen(center, size));
+    let cape_sway = f32::from(pose.breath) * 0.7 + f32::from(pose.tail) * 0.1;
+    appearance.costume.draw_cape(layer, body, cape_sway, opacity);
+    crate::pet_rig::draw(layer, body, pose, appearance.costume.lens_color(), opacity);
+    appearance.costume.draw(layer, body, opacity);
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -411,6 +283,17 @@ impl Motion {
         }
     }
 
+    /// The pose when only the sitting idle is on screen, so an unchanged frame can be skipped.
+    pub fn still(&self, now: f32, attention: &Attention, appearance: Appearance) -> Option<Sitting> {
+        (self.activity == Activity::Idle
+            && !self.life.active()
+            && !self.reacting(now)
+            && !self.is_peeking(now)
+            && !attention.active(now)
+            && !appearance.speaking)
+            .then(|| sitting(now, attention, appearance))
+    }
+
     pub fn draw(
         &self,
         layer: &mut Pixmap,
@@ -457,16 +340,11 @@ impl Motion {
         let rise = 1.0 - (1.0 - (progress / 0.27).min(1.0)).powi(3);
         let settle = 1.0 - ((progress - 0.46) / 0.54).clamp(0.0, 1.0).powi(2);
         let amount = rise * settle;
-        let art = rig();
-        let scale = size / art.canonical.width() as f32;
-        let base = Transform::from_scale(scale, scale)
-            .post_translate(center.0 - size * 0.5, center.1 - size * 0.5);
-        let mut paint = PixmapPaint::default();
-        paint.quality = FilterQuality::Bilinear;
+        let base = on_screen(center, size);
         let blink = (matches!(kind, Reaction::SlowBlink | Reaction::Sleepy) && (0.21..0.67).contains(&progress))
             || (kind == Reaction::Affection && (0.12..0.62).contains(&progress));
-        let (body, tail, glance) = if reduced {
-            (base, base, 0.0)
+        let (body, flick, glance) = if reduced {
+            (base, 0.0, 0.0)
         } else {
             let feet = center.1 + size * 0.396;
             let (tilt, hop, flick, gaze) = match kind {
@@ -480,25 +358,25 @@ impl Motion {
             };
             let body = base.post_rotate_at(tilt * amount, center.0, feet)
                 .post_translate(0.0, hop * amount * size / FIT);
-            let tail = body.post_rotate_at(flick * amount, center.0 - size * 0.17, feet - size * 0.046);
-            (body, tail, gaze * amount * 0.28)
+            (body, flick * amount, gaze * amount * 0.28)
         };
-        let mouth = if kind == Reaction::Sleepy && !reduced {
-            let lip = center.1 - size * 0.022;
-            body.post_scale(1.0, 1.0 + amount * 1.6).post_translate(0.0, -lip * amount * 1.6)
-        } else {
-            body
+        let face = match kind {
+            Reaction::Alert => Face::Surprised,
+            Reaction::Celebrate | Reaction::Affection | Reaction::Showtime => Face::Happy,
+            _ => Face::Neutral,
+        };
+        let gaze = if reduced { [0.0, 0.0] } else { [appearance.gaze.0 + glance, appearance.gaze.1] };
+        let pose = Sitting {
+            tail: flick.round() as i8,
+            blink,
+            face,
+            // A yawn opens the mouth.
+            talk: if kind == Reaction::Sleepy && !reduced { (amount * 8.0).round() as u8 } else { 0 },
+            gaze: gaze.map(|look| (look.clamp(-1.0, 1.0) * 4.0).round() as i8),
+            ..Default::default()
         };
         appearance.costume.draw_cape(layer, body, if reduced { 0.0 } else { -6.0 * amount }, 1.0);
-        for (part, transform) in [(&art.tail, tail), (&art.body, body), (&art.mouth, mouth)] {
-            layer.draw_pixmap(0, 0, part.as_ref(), &paint, transform, None);
-        }
-        if blink {
-            layer.draw_pixmap(0, 0, art.eyes_closed.as_ref(), &paint, body, None);
-        } else {
-            let gaze = if reduced { (0.0, 0.0) } else { (appearance.gaze.0 + glance, appearance.gaze.1) };
-            art.eyes_open.draw(layer, &paint, body, gaze, appearance.costume.lens_color());
-        }
+        crate::pet_rig::draw(layer, body, pose, appearance.costume.lens_color(), 1.0);
         appearance.costume.draw(layer, body, 1.0);
         match kind {
             Reaction::Affection => crate::pet_fx::heart(layer, center, size, progress, reduced),

@@ -90,6 +90,33 @@ pub fn status() -> Value {
     }
 }
 
+/// Start Ollama the first time a chat needs it. It then stays running and unloads
+/// the model by itself.
+fn wake_ollama() {
+    use std::os::windows::process::CommandExt;
+    if pulled_models().is_some() {
+        return;
+    }
+    let installed = std::env::var_os("LOCALAPPDATA")
+        .map(|dir| std::path::PathBuf::from(dir).join("Programs").join("Ollama").join("ollama.exe"))
+        .filter(|path| path.is_file());
+    let started = std::process::Command::new(installed.unwrap_or_else(|| "ollama".into()))
+        .arg("serve")
+        .creation_flags(0x0800_0000) // no console window
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn();
+    if started.is_err() {
+        return;
+    }
+    crate::log("starting Ollama for a chat");
+    let deadline = std::time::Instant::now() + Duration::from_secs(20);
+    while std::time::Instant::now() < deadline && pulled_models().is_none() {
+        std::thread::sleep(Duration::from_millis(300));
+    }
+}
+
 fn ollama_chat(
     messages: &[Value],
     tools: Option<&Value>,
@@ -1430,7 +1457,7 @@ fn notification_reply_tokens(request: &str) -> String {
         .join(" ")
 }
 
-fn affirm_notification_prompt(request: &str) -> bool {
+pub(crate) fn affirm_notification_prompt(request: &str) -> bool {
     matches!(
         notification_reply_tokens(request).as_str(),
         "yes"
@@ -2150,6 +2177,148 @@ pub fn chat(
     tx: &Sender<AppEvent>,
     history: &[Value],
 ) -> Result<(String, Vec<String>), String> {
+    let said = history.iter().rev().find(|m| m["role"] == "user").and_then(|m| m["content"].as_str()).unwrap_or("");
+    if let Some(response) = guess_answer(shared, tx, history, said) {
+        return response;
+    }
+    if let Some(response) = profile_answer(shared, said) {
+        return Ok(response);
+    }
+    run_turn(shared, tx, history)
+}
+
+fn run_turn(
+    shared: &SharedRef,
+    tx: &Sender<AppEvent>,
+    history: &[Value],
+) -> Result<(String, Vec<String>), String> {
+    let (result, asked) = crate::browser::interactive(|| chat_reply(shared, tx, history));
+    match asked {
+        Some(pending) => Ok(ask_profile(shared, pending)),
+        None => result,
+    }
+}
+
+/// Something that owns the next "yes" is already waiting.
+fn awaiting_approval(sh: &crate::server::Shared) -> bool {
+    let now = crate::server::unix_now();
+    sh.live.pending_approval.as_ref().is_some_and(|a| a.expires_at >= now)
+        || sh.live.pending_notification_dismiss.is_some()
+        || sh.live.pending_routine.as_ref().is_some_and(|(_, until)| *until >= now)
+}
+
+/// Take the reply to "Did you mean ...?". `history` ends with that reply.
+fn guess_answer(
+    shared: &SharedRef,
+    tx: &Sender<AppEvent>,
+    history: &[Value],
+    said: &str,
+) -> Option<Result<(String, Vec<String>), String>> {
+    use crate::guess::Reply;
+    let (pending, window) = {
+        let mut sh = shared.lock().ok()?;
+        let pending = sh.live.pending_guess.take()?;
+        if !crate::guess::spoken() || pending.until < crate::server::unix_now() || awaiting_approval(&sh) {
+            return None;
+        }
+        (pending, sh.live.last_foreground.as_ref().map(|target| target.hwnd))
+    };
+    if crate::guess::reply(said) == Reply::Yes && pending.command.starts_with("click ") && window != pending.window {
+        return Some(Ok(("You switched windows, so I didn't click. Say it again.".into(), vec!["dropped a guess".into()])));
+    }
+    let request = match crate::guess::reply(said) {
+        Reply::Yes => pending.command,
+        Reply::Model => pending.original,
+        Reply::No => return Some(Ok(("Okay, say it again, nyah.".into(), vec!["dropped a guess".into()]))),
+        Reply::Other => return None,
+    };
+    let mut history = history.to_vec();
+    history.last_mut()?["content"] = Value::String(request);
+    // No second guess about the same words.
+    Some(crate::guess::with_voice(false, || run_turn(shared, tx, &history)))
+}
+
+/// Ask about a command found inside speech that would otherwise go to the model.
+fn offer_guess(shared: &SharedRef, request: &str) -> Option<(String, Vec<String>)> {
+    if !crate::guess::spoken() {
+        return None;
+    }
+    let (mut contacts, window): (Vec<String>, _) = {
+        let sh = shared.lock().ok()?;
+        if awaiting_approval(&sh) {
+            return None;
+        }
+        (sh.store.prefs.whatsapp_contacts.keys().cloned().collect(), sh.live.last_foreground.as_ref().map(|t| t.hwnd))
+    };
+    contacts.extend(crate::whatsapp::imported().into_keys());
+    let now = win::local_now();
+    let known = crate::guess::Known {
+        // Listing apps can take seconds, so only when one could be named.
+        apps: if crate::guess::could_name_an_app(request) { crate::desktop::installed_app_names() } else { Vec::new() },
+        contacts,
+        profiles: crate::browser::BROWSERS
+            .iter()
+            .filter_map(|browser| Some((browser.name, browser.profiles()?.names())))
+            .collect(),
+        now: crate::commands::Now { date: now.date(), hour: now.hour, minute: now.minute },
+    };
+    let command = crate::guess::spot(request, &known, |name| crate::control::sees(shared, name))?;
+    let question = format!("Did you mean: {command}?");
+    shared.lock().ok()?.live.pending_guess = Some(crate::guess::Pending::new(command, request, window));
+    Some((question, vec!["asked about a guess".into()]))
+}
+
+/// Hold the opening and put the question as this turn's reply.
+pub(crate) fn ask_profile(shared: &SharedRef, pending: crate::browser::Pending) -> (String, Vec<String>) {
+    let question = pending.question();
+    if let Ok(mut sh) = shared.lock() {
+        sh.live.pending_profile = Some(pending);
+    }
+    (question, vec!["asked for a browser profile".into()])
+}
+
+/// Take the reply to "Which profile?". It returns before any approval handling,
+/// so naming a profile can never confirm something.
+fn profile_answer(shared: &SharedRef, said: &str) -> Option<(String, Vec<String>)> {
+    use crate::browser::Answer;
+    let mut pending = {
+        let mut sh = shared.lock().ok()?;
+        let pending = sh.live.pending_profile.take()?;
+        let now = crate::server::unix_now();
+        // A click or send staged since the question owns the next reply.
+        let staged = sh.live.pending_approval.as_ref()
+            .is_some_and(|a| a.action != crate::server::PendingAction::Approve && a.expires_at >= now);
+        if staged || pending.until < now {
+            return None;
+        }
+        pending
+    };
+    let did = vec!["browser profile".to_string()];
+    let reply = match pending.profiles.answer(pending.browser.name, crate::intent::command_body_raw(said)) {
+        Answer::Open(profile) => match crate::desktop::open_profile(pending.browser, profile, pending.url.as_deref()) {
+            Ok(result) => {
+                remember_current_foreground(shared);
+                format!("Nyah, I {result} :3")
+            }
+            Err(error) => format!("I couldn't open it. {error}"),
+        },
+        Answer::Cancel => "Okay, I won't open it.".into(),
+        Answer::Unclear if !pending.retried => {
+            pending.retried = true;
+            pending.wait_again();
+            return Some(ask_profile(shared, pending));
+        }
+        Answer::Unclear => "I still couldn't tell which profile, so I opened nothing.".into(),
+        Answer::Other => return None,
+    };
+    Some((reply, did))
+}
+
+fn chat_reply(
+    shared: &SharedRef,
+    tx: &Sender<AppEvent>,
+    history: &[Value],
+) -> Result<(String, Vec<String>), String> {
     let last_user = history
         .iter()
         .rev()
@@ -2183,6 +2352,7 @@ pub fn chat(
             json!({"role":"system", "content":format!("You are Nyxie, a friendly desktop cat. Answer the standalone knowledge question briefly in {language}. If you are unsure, say so. Do not claim to take any action." )}),
             json!({"role":"user", "content":crate::intent::command_body_raw(last_user)}),
         ];
+        wake_ollama();
         let answer = ollama_chat(&messages, None, None)?;
         let message = &answer["message"];
         let text = message["content"].as_str().unwrap_or("").trim();
@@ -2673,6 +2843,9 @@ fn chat_turn(
         };
         return Ok((line, vec![format!("bulk: {}", added.len())]));
     }
+    if let Some(question) = offer_guess(shared, said) {
+        return Ok(question);
+    }
     let mut msgs = vec![json!({
         "role": "system",
         "content": system_prompt(shared, notification_read_request(last_user).is_some())
@@ -2691,6 +2864,7 @@ fn chat_turn(
     let mut did = Vec::new();
     let mut tool_failure: Option<String> = None;
     for _ in 0..3 {
+        wake_ollama();
         let v = ollama_chat(&msgs, Some(&tools), None)?;
         let msg = v["message"].clone();
         let calls = msg["tool_calls"].as_array().cloned().unwrap_or_default();

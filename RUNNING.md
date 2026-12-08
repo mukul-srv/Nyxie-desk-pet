@@ -35,6 +35,20 @@ Say **“Nyxie, open WhatsApp and text Arpit hi”** or **“send a message to A
 
 She opens the draft and waits. Check the name at the top of the chat, then say **“send it”** or **“cancel”**.
 
+## Chrome and Brave profiles
+
+Nyxie opens Chrome and Brave straight into a profile, so you skip the profile picker. If there is more than one profile she asks first: **“Which Chrome profile: Home, Work or Study?”** Answer with a name or part of it, or **“the second one”**; **“cancel”** drops it, and so does any other request. The question lasts about 45 seconds. Name the profile up front to skip it: **“open Chrome work”** or **“open Brave personal profile”**. If the name fits no profile or several, she lists them and opens nothing. The same question comes before a web page or search when Chrome or Brave is your default browser. Routines cannot ask, so they use the profile you used last.
+
+## When she mishears a command
+
+If a spoken request is not a command but clearly has one inside it, Nyxie asks first: **“Did you mean: open Notepad?”** Say **“yes”** to run exactly that, **“no”** to say it again (no wake word needed), or **“just answer”** to send your original words to the local model. Any other command replaces the question, which lasts about 45 seconds. She only suggests things she can check, such as an installed app, a known folder, a saved contact or a visible button. She never guesses sending, confirming, deleting, closing, typing or “tell Claude”, and a guess still asks for the usual confirmation. Typed chat is not guessed.
+
+## Teach Nyxie
+
+If Nyxie keeps writing a name, your city or “Nyxie” wrongly, teach her. In **Settings → Teach Nyxie**, write what you mean, press **Teach**, and say it each time she asks (three times). No wake word is needed, and nothing said during teaching runs as a command. The wake word microphone must be on.
+
+She saves each different way the recognizer wrote it in `heard.json` on this PC, and swaps it for your word in later voice requests. Typed chat is not changed. Learned forms of “Nyxie” are only swapped at the start of a request. Command words (such as “open” or “stop”), very short sounds, and names of apps, folders, browser profiles and other contacts are never learned (Settings says why one was skipped), and learned words cannot add a confirmation or a “tell Claude” request. Remove an entry from the same list. This does not train the speech model.
+
 ## Working inside apps
 
 She acts in the app you used last.

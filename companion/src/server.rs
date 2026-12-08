@@ -43,6 +43,14 @@ pub struct Live {
     /// A fired reminder waiting for the voice thread to read it out.
     pub spoken_reminder: Option<String>,
     pub voice_partial: String,
+    /// "Did you mean ...?" waiting for a spoken answer.
+    pub pending_guess: Option<crate::guess::Pending>,
+    /// "Which Chrome profile?" waiting for the next message.
+    pub pending_profile: Option<crate::browser::Pending>,
+    /// A "Teach Nyxie" word for the voice thread to listen for, until this Unix time.
+    pub teach: Option<(String, u64)>,
+    /// How the last lesson went, shown in Settings.
+    pub teach_note: String,
     pub web_reference: Option<(String, String)>,
     pub pending_routine: Option<(crate::routines::Routine, u64)>,
     /// A recently captured notification; its voice prompt is armed until this Unix time.
@@ -150,7 +158,7 @@ fn local_request(req: &Request) -> bool {
         }
     }
     let path = req.url().split('?').next().unwrap_or("");
-    if req.method() == &Method::Post && (matches!(path, "/api/ai/chat" | "/api/ai/confirmation" | "/api/prefs" | "/api/reply-cache/clear" | "/api/pet-reaction" | "/api/pet-scene" | "/api/notch-style" | "/api/pet-look" | "/api/notification-panel/seen" | "/api/routines/forget" | "/api/contacts/import")
+    if req.method() == &Method::Post && (matches!(path, "/api/ai/chat" | "/api/ai/confirmation" | "/api/prefs" | "/api/reply-cache/clear" | "/api/pet-reaction" | "/api/pet-scene" | "/api/notch-style" | "/api/pet-look" | "/api/notification-panel/seen" | "/api/routines/forget" | "/api/contacts/import" | "/api/teach" | "/api/teach/forget")
         || (path.starts_with("/api/notifications/") && path.ends_with("/open-app"))) {
         return header("Content-Type")
             .and_then(|value| value.split(';').next())
@@ -236,6 +244,7 @@ fn state_json(sh: &Shared) -> Value {
         "habits": habits,
         "notes": sh.store.notes,
         "routines": sh.store.routines,
+        "learned_words": crate::teach::learned(),
         "plan": plan,
         "stats": { "per_cat": day.per_cat, "tasks_done": day.tasks_done, "code_by_hour": day.code_by_hour },
         "live": {
@@ -249,6 +258,7 @@ fn state_json(sh: &Shared) -> Value {
             "voice_status": sh.live.voice_status,
             "voice_last_input": sh.live.voice_last_input,
             "voice_partial": sh.live.voice_partial,
+            "teach_note": sh.live.teach_note,
             "cached_replies": cached_replies,
             "learned_tool_phrases": learned_tool_phrases,
             "web_source": sh.live.web_reference.as_ref().map(|(title, url)| json!({"title":title,"url":url})),
@@ -540,6 +550,25 @@ fn handle(
         match (&method, path.as_str()) {
             (Method::Get, "/api/state") => {
                 changed = false;
+            }
+            (Method::Post, "/api/teach") => {
+                changed = false;
+                if !sh.store.prefs.voice_enabled {
+                    return Err("Turn on the wake word microphone first.");
+                }
+                if matches!(sh.live.voice_status.as_str(), "models_missing" | "mic_unavailable") {
+                    return Err("The microphone or speech models aren't ready.");
+                }
+                if sh.live.teach.as_ref().is_some_and(|(_, until)| *until >= unix_now()) {
+                    return Err("Nyxie is already learning a word.");
+                }
+                let meant = crate::teach::check(body["meant"].as_str().unwrap_or(""), &crate::teach::learned())?;
+                sh.live.teach = Some((meant, unix_now() + 90));
+                sh.live.teach_note.clear();
+            }
+            (Method::Post, "/api/teach/forget") => {
+                changed = false;
+                crate::teach::forget(body["meant"].as_str().unwrap_or(""))?;
             }
             (Method::Post, "/api/tasks") => {
                 let id = sh.store.new_id();
