@@ -546,7 +546,7 @@ function remRow(r){const when=r.kind==="every"?`every ${r.every_min} min`:r.kind
 return `<div class="item"><div class="t"><b>${esc(r.text)}</b><span>${esc(when)}</span></div><div class="switch ${r.enabled?"on":""}" onclick="api('POST','/api/reminders/${r.id}',{enabled:${!r.enabled}})"></div><span class="x" onclick="del('reminders',${r.id})">&#10005;</span></div>`}
 function habRow(h){return `<div class="item"><div class="check ${h.done_today?"on":""}" onclick="api('POST','/api/habits/${h.id}/check')"></div><div class="t"><b>${esc(h.name)}</b><span>${h.time?"nudge at "+esc(h.time):"no nudge"}</span></div><span class="flame">${h.streak?"&#128293; "+h.streak:""}</span><span class="x" onclick="del('habits',${h.id})">&#10005;</span></div>`}
 function render(){if(!S)return;const p=S.plan,L=S.live,P=S.prefs;
-if(!$("#speech-language").disabled)$("#speech-language").value=P.speech_language||"mixed";
+if(!$("#speech-language").disabled)$("#speech-language").value=P.speech_language||"english";
 $("#reply-cache-count").textContent=`${L.cached_replies||0} answers · ${L.learned_tool_phrases||0} tool phrases`;
 $("#clear-reply-cache").disabled=!(L.cached_replies||L.learned_tool_phrases);
 $("#nyxie-source").classList.toggle("hidden",!L.web_source);

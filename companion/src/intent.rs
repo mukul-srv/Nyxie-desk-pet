@@ -140,6 +140,62 @@ pub(crate) fn command_body_raw(mut body: &str) -> &str {
     }
 }
 
+/// Rewrite the way people actually talk into the wording the routes expect.
+/// Only the front of the sentence changes, so dictated text stays as spoken.
+pub(crate) fn plain_request(request: &str) -> String {
+    const LEAD: &[&str] = &[
+        "um ", "uh ", "umm ", "okay ", "ok ", "so ", "yeah ", "alright ", "now ", "just ", "quickly ",
+        "please ", "go ahead and ", "can you ", "could you ", "would you ", "will you ", "can u ",
+        "i want you to ", "i need you to ", "i'd like you to ", "i would like you to ", "help me ",
+        "um, ", "uh, ", "umm, ", "okay, ", "ok, ", "so, ", "yeah, ", "alright, ",
+    ];
+    const VERBS: &[(&str, &str)] = &[
+        ("open up ", "open "), ("pull up ", "open "), ("bring up ", "open "), ("fire up ", "open "),
+        ("start up ", "open "), ("take me to ", "go to "), ("head to ", "go to "),
+    ];
+    let starts = |text: &str, prefix: &str| {
+        text.get(..prefix.len()).is_some_and(|head| head.eq_ignore_ascii_case(prefix))
+    };
+    let mut body = command_body_raw(request).trim();
+    while let Some(lead) = LEAD.iter().find(|lead| starts(body, lead)) {
+        body = command_body_raw(&body[lead.len()..]);
+    }
+    let mut text = match VERBS.iter().find(|(verb, _)| starts(body, verb)) {
+        Some((verb, plain)) => format!("{plain}{}", &body[verb.len()..]),
+        None => body.to_string(),
+    };
+    let lower = text.to_ascii_lowercase();
+    if let (Some(open), true) = (lower.find(" kholo aur "), lower.ends_with(" likho")) {
+        let said = &text[open + " kholo aur ".len()..text.len() - " likho".len()];
+        return format!("open {} and type {said}", &text[..open]);
+    }
+    // Dictation, messages and reminders own the rest of the sentence.
+    let keeps_tail = ["type ", "write ", "tell ", "text ", "message ", "remind", "add ", "search"]
+        .iter()
+        .any(|word| lower.contains(word));
+    if !keeps_tail {
+        let mut end = text.trim_end_matches(['.', '!', '?', ' ']).len();
+        for tail in [" please", " for me", " thank you", " thanks", " right now", " real quick", " a bit", " a little"] {
+            if end > tail.len() && lower.get(end - tail.len()..end) == Some(tail) {
+                end -= tail.len();
+            }
+        }
+        text.truncate(end);
+        let lower = text.to_ascii_lowercase();
+        // "go to my Downloads folder" and "Downloads folder kholo" are folder requests.
+        if let Some(name) = lower.strip_prefix("go to ").filter(|rest| rest.ends_with(" folder")) {
+            text = format!("open {}", &text[text.len() - name.len()..]);
+        } else if let Some(name) = [" folder kholo", " folder khol do"].iter().find_map(|verb| lower.strip_suffix(verb)) {
+            text = format!("open {} folder", &text[..name.len()]);
+        } else if matches!(lower.as_str(), "scroll down the page" | "scroll the page down" | "page down") {
+            text = "scroll down".into();
+        } else if matches!(lower.as_str(), "scroll up the page" | "scroll the page up" | "page up") {
+            text = "scroll up".into();
+        }
+    }
+    text
+}
+
 /// Return a direct app launch only for a clear imperative. Fuzzy correction is
 /// limited to a small app vocabulary; other targets are passed unchanged to the
 /// Start Menu shortcut search rather than guessed into a different app.
@@ -273,6 +329,24 @@ pub(crate) fn open_and_type(request: &str) -> Option<(&str, &str)> {
     let text = body[at + joiner.len()..].trim().trim_start_matches(':').trim();
     let text = text.strip_prefix('"').and_then(|t| t.strip_suffix('"')).unwrap_or(text);
     (!app.is_empty() && !app.contains(" then ") && !text.is_empty()).then_some((app, text))
+}
+
+#[cfg(test)]
+#[test]
+fn spoken_english_becomes_plain_requests() {
+    for (said, plain) in [
+        ("Hey Nyxie, um, could you please open up Notepad for me?", "open Notepad"),
+        ("I want you to go ahead and pull up my Downloads folder", "open my Downloads folder"),
+        ("just scroll down a bit please", "scroll down"),
+        ("take me to the Documents folder", "open the Documents folder"),
+        ("Downloads folder kholo", "open Downloads folder"),
+        ("Notepad kholo aur hello ji likho", "open Notepad and type hello ji"),
+        ("can you open Notepad and type thank you", "open Notepad and type thank you"),
+        ("don't open Chrome", "don't open Chrome"),
+        ("tell Claude to run the tests please", "tell Claude to run the tests please"),
+    ] {
+        assert_eq!(plain_request(said), plain, "{said}");
+    }
 }
 
 #[cfg(test)]

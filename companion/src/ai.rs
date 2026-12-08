@@ -2418,12 +2418,15 @@ fn chat_turn(
     history: &[Value],
     cache_enabled: bool,
 ) -> Result<(String, Vec<String>), String> {
-    let last_user = history
+    let said = history
         .iter()
         .rev()
         .find(|m| m["role"] == "user")
         .and_then(|m| m["content"].as_str())
         .unwrap_or("");
+    // A pasted list keeps its lines; everything else is read as plain English.
+    let plain = if said.lines().nth(1).is_some() { said.to_string() } else { crate::intent::plain_request(said) };
+    let last_user = plain.as_str();
     // Consume the short Notepad target on every fresh request, so another app
     // or an unrelated utterance cannot leave a stale typing destination armed.
     let notepad_followup_armed = take_notepad_followup(shared);
