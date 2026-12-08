@@ -10,7 +10,12 @@ pub struct Music {
     pub artist: String,
 }
 
-const IGNORED_TITLES: &[&str] = &["GDI+ Window", "MSCTFIME UI", "Default IME", "Chrome Legacy Window"];
+const IGNORED_TITLES: &[&str] = &[
+    "GDI+ Window",
+    "MSCTFIME UI",
+    "Default IME",
+    "Chrome Legacy Window",
+];
 
 pub fn now_playing(cache: &mut ExeCache) -> Music {
     let titles = win::titles_for_exe("spotify.exe", cache);
@@ -19,7 +24,11 @@ pub fn now_playing(cache: &mut ExeCache) -> Music {
             continue;
         }
         if let Some((artist, track)) = t.split_once(" - ") {
-            return Music { playing: true, track: track.trim().to_string(), artist: artist.trim().to_string() };
+            return Music {
+                playing: true,
+                track: track.trim().to_string(),
+                artist: artist.trim().to_string(),
+            };
         }
     }
     Music::default()

@@ -21,13 +21,23 @@ struct RawLink {
     retry_at: Option<Instant>, // backing off until then after a failure
 }
 
-static RAW: std::sync::Mutex<RawLink> = std::sync::Mutex::new(RawLink { sock: None, host: String::new(), retry_at: None });
+static RAW: std::sync::Mutex<RawLink> = std::sync::Mutex::new(RawLink {
+    sock: None,
+    host: String::new(),
+    retry_at: None,
+});
 
 /// Ok(true) = robot took it, Ok(false) = robot refused it, Err = link down (try again later).
 pub fn send_raw(kind: u8, data: &[u8]) -> Result<bool, String> {
     use std::io::{Read, Write};
     let base = current_base().ok_or("robot not found")?;
-    let host = base.trim_start_matches("http://").trim_end_matches('/').split(':').next().unwrap_or("").to_string();
+    let host = base
+        .trim_start_matches("http://")
+        .trim_end_matches('/')
+        .split(':')
+        .next()
+        .unwrap_or("")
+        .to_string();
     let mut l = RAW.lock().map_err(|_| "link busy")?;
     if l.host != host {
         l.sock = None;
@@ -37,7 +47,9 @@ pub fn send_raw(kind: u8, data: &[u8]) -> Result<bool, String> {
         if l.retry_at.is_some_and(|t| Instant::now() < t) {
             return Err("link backing off".into());
         }
-        let addr = format!("{host}:81").parse::<std::net::SocketAddr>().map_err(|e| e.to_string())?;
+        let addr = format!("{host}:81")
+            .parse::<std::net::SocketAddr>()
+            .map_err(|e| e.to_string())?;
         match std::net::TcpStream::connect_timeout(&addr, Duration::from_secs(2)) {
             Ok(s) => {
                 let _ = s.set_nodelay(true);
@@ -81,7 +93,14 @@ fn ensure_hotspot() {
     }
     std::thread::spawn(|| {
         let mut cmd = std::process::Command::new("powershell");
-        cmd.args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", include_str!("../../tools/hotspot.ps1")]);
+        cmd.args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-Command",
+            include_str!("../../tools/hotspot.ps1"),
+        ]);
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
@@ -99,10 +118,14 @@ fn ensure_hotspot() {
 /// Fire-and-forget POST to the robot (3 s timeout, own thread). False = robot not known.
 /// The only robot call path for commands / menus / gestures: never blocks a lock or the UI.
 pub fn post_async(path: &str, body: serde_json::Value) -> bool {
-    let Some(base) = current_base() else { return false };
+    let Some(base) = current_base() else {
+        return false;
+    };
     let url = format!("{base}{path}");
     std::thread::spawn(move || {
-        let _ = ureq::post(&url).timeout(Duration::from_secs(3)).send_json(body);
+        let _ = ureq::post(&url)
+            .timeout(Duration::from_secs(3))
+            .send_json(body);
     });
     true
 }
@@ -130,7 +153,18 @@ impl Device {
             .timeout_connect(timeout.min(Duration::from_millis(1500)))
             .timeout(timeout)
             .build();
-        Self { base: format!("http://{host}"), agent, online: None, last_scan: None }
+        Self {
+            // The overlay is a complete desktop pet on its own. Only use the
+            // optional ESP32 link when Mukul explicitly configured a host.
+            base: if host.trim().is_empty() {
+                String::new()
+            } else {
+                format!("http://{host}")
+            },
+            agent,
+            online: None,
+            last_scan: None,
+        }
     }
 
     pub fn is_online(&self) -> bool {
@@ -138,6 +172,9 @@ impl Device {
     }
 
     pub fn post(&self, path: &str, body: &Value) -> Result<Value, String> {
+        if self.base.is_empty() {
+            return Err("optional desk display is not configured; start Nyxie with --host <IP> to enable it".into());
+        }
         self.agent
             .post(&format!("{}{path}", self.base))
             .send_json(body.clone())
@@ -149,10 +186,15 @@ impl Device {
     /// Sends one state update; returns pet events (e.g. "pomo_break") on success.
     /// Logs only when reachability changes.
     pub fn send_state(&mut self, payload: &Value) -> Option<Vec<String>> {
+        if self.base.is_empty() {
+            return None;
+        }
         let res = self.post("/api/state", payload);
         let ok = res.is_ok();
         match (&res, self.online) {
-            (Err(e), Some(true) | None) => crate::log(&format!("pet unreachable at {}: {e}", self.base)),
+            (Err(e), Some(true) | None) => {
+                crate::log(&format!("pet unreachable at {}: {e}", self.base))
+            }
             (Ok(_), Some(false) | None) => {
                 crate::log(&format!("pet connected at {}", self.base));
                 publish_base(&self.base);
@@ -167,7 +209,11 @@ impl Device {
         Some(
             v["events"]
                 .as_array()
-                .map(|a| a.iter().filter_map(|e| e.as_str().map(str::to_string)).collect())
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|e| e.as_str().map(str::to_string))
+                        .collect()
+                })
                 .unwrap_or_default(),
         )
     }
@@ -175,7 +221,10 @@ impl Device {
     /// Robot's DHCP IP on the hotspot can change. When unreachable, look at
     /// the ARP table for 192.168.137.x neighbours and probe each for the pet API.
     fn rediscover(&mut self) {
-        if self.last_scan.is_some_and(|t| t.elapsed() < Duration::from_secs(15)) {
+        if self
+            .last_scan
+            .is_some_and(|t| t.elapsed() < Duration::from_secs(15))
+        {
             return;
         }
         self.last_scan = Some(Instant::now());
@@ -188,9 +237,13 @@ impl Device {
             cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
         }
         let Ok(out) = cmd.output() else { return };
-        let probe = ureq::AgentBuilder::new().timeout(Duration::from_millis(800)).build();
+        let probe = ureq::AgentBuilder::new()
+            .timeout(Duration::from_millis(800))
+            .build();
         for line in String::from_utf8_lossy(&out.stdout).lines() {
-            let Some(ip) = line.split_whitespace().next() else { continue };
+            let Some(ip) = line.split_whitespace().next() else {
+                continue;
+            };
             if !ip.starts_with("192.168.137.") || ip.ends_with(".1") || ip.ends_with(".255") {
                 continue;
             }
@@ -214,25 +267,31 @@ impl Device {
         }
     }
 
-    /// Switch the robot's screen: "next" cycles face -> music -> clock.
-    /// Returns the view now showing.
-    pub fn set_view(&self, view: &str) -> Option<String> {
-        let v = self.post("/api/view", &json!({ "view": view })).ok()?;
-        v["view"].as_str().map(str::to_string)
-    }
-
     /// Album art over the raw link (never HTTP: a big JSON body crashed the robot).
     pub fn send_art(&self, raw: &[u8]) -> bool {
         send_raw(b'A', raw).unwrap_or(false)
     }
 
     pub fn send_claude(&self, state: &str, project: &str) -> bool {
-        self.post("/api/claude", &json!({ "state": state, "project": project })).is_ok()
+        self.post(
+            "/api/claude",
+            &json!({ "state": state, "project": project }),
+        )
+        .is_ok()
     }
 
     /// (hype level, pomodoro focus minutes) from the pet's settings.
     pub fn settings(&self) -> Option<(u8, u64)> {
-        let v: Value = self.agent.get(&format!("{}/api/settings", self.base)).call().ok()?.into_json().ok()?;
-        Some((v["hype"].as_u64().unwrap_or(1) as u8, v["pomo_focus"].as_u64().unwrap_or(25)))
+        let v: Value = self
+            .agent
+            .get(&format!("{}/api/settings", self.base))
+            .call()
+            .ok()?
+            .into_json()
+            .ok()?;
+        Some((
+            v["hype"].as_u64().unwrap_or(1) as u8,
+            v["pomo_focus"].as_u64().unwrap_or(25),
+        ))
     }
 }

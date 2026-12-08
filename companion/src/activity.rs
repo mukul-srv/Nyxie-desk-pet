@@ -44,7 +44,10 @@ pub struct Activity {
 
 impl Activity {
     fn new(label: &str, category: Category) -> Self {
-        Self { label: label.to_string(), category }
+        Self {
+            label: label.to_string(),
+            category,
+        }
     }
 }
 
@@ -122,8 +125,14 @@ pub fn classify(foreground: Option<(String, String)>, idle: Duration) -> Activit
         "sublime_text.exe" => ("Sublime Text", Category::Code),
         "notepad++.exe" => ("Notepad++", Category::Code),
         "arduino ide.exe" => ("Arduino IDE", Category::Code),
-        "windowsterminal.exe" | "wt.exe" | "powershell.exe" | "pwsh.exe" | "cmd.exe"
-        | "alacritty.exe" | "wezterm-gui.exe" | "mintty.exe" => ("Terminal", Category::Code),
+        "windowsterminal.exe"
+        | "wt.exe"
+        | "powershell.exe"
+        | "pwsh.exe"
+        | "cmd.exe"
+        | "alacritty.exe"
+        | "wezterm-gui.exe"
+        | "mintty.exe" => ("Terminal", Category::Code),
         "claude.exe" => ("Claude", Category::Code),
         "figma.exe" => ("Figma", Category::Code),
         "obsidian.exe" => ("Obsidian", Category::Code),
@@ -159,7 +168,10 @@ pub fn classify(foreground: Option<(String, String)>, idle: Duration) -> Activit
             Some(f) => f.to_uppercase().collect::<String>() + c.as_str(),
             None => "Desktop".to_string(),
         };
-        return Activity { label: pretty, category: Category::Other };
+        return Activity {
+            label: pretty,
+            category: Category::Other,
+        };
     }
     Activity::new(label, cat)
 }
@@ -178,7 +190,11 @@ pub struct Transition {
 
 impl Tracker {
     pub fn new(now: Instant) -> Self {
-        Self { current: Activity::new("Desktop", Category::Other), since: now, pending: None }
+        Self {
+            current: Activity::new("Desktop", Category::Other),
+            since: now,
+            pending: None,
+        }
     }
 
     pub fn current(&self) -> &Activity {
@@ -199,7 +215,11 @@ impl Tracker {
 
         let instant = seen.category == Category::Away || self.current.category == Category::Away;
         let commit_since = if instant {
-            if seen.category == Category::Away { now.checked_sub(idle).unwrap_or(now) } else { now }
+            if seen.category == Category::Away {
+                now.checked_sub(idle).unwrap_or(now)
+            } else {
+                now
+            }
         } else {
             match self.pending {
                 Some((cat, t)) if cat == seen.category => {
@@ -219,6 +239,9 @@ impl Tracker {
         self.current = seen;
         self.since = commit_since;
         self.pending = None;
-        Some(Transition { from, to: self.current.category })
+        Some(Transition {
+            from,
+            to: self.current.category,
+        })
     }
 }

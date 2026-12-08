@@ -37,7 +37,17 @@ pub fn dir() -> PathBuf {
 
 fn frames(id: &str) -> Vec<PathBuf> {
     let mut v: Vec<PathBuf> = std::fs::read_dir(dir().join(id))
-        .map(|rd| rd.flatten().map(|e| e.path()).filter(|p| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("f") && n.to_string_lossy().ends_with(".jpg"))).collect())
+        .map(|rd| {
+            rd.flatten()
+                .map(|e| e.path())
+                .filter(|p| {
+                    p.file_name().is_some_and(|n| {
+                        n.to_string_lossy().starts_with("f")
+                            && n.to_string_lossy().ends_with(".jpg")
+                    })
+                })
+                .collect()
+        })
         .unwrap_or_default();
     v.sort();
     v
@@ -46,7 +56,10 @@ fn frames(id: &str) -> Vec<PathBuf> {
 pub fn list() -> Vec<Value> {
     let mut out: Vec<(u64, Value)> = Vec::new();
     for e in std::fs::read_dir(dir()).into_iter().flatten().flatten() {
-        let meta: Value = std::fs::read_to_string(e.path().join("meta.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(Value::Null);
+        let meta: Value = std::fs::read_to_string(e.path().join("meta.json"))
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or(Value::Null);
         if meta.is_null() {
             continue;
         }
@@ -58,25 +71,32 @@ pub fn list() -> Vec<Value> {
 
 fn ffmpeg(args: &[&str]) -> Result<(), String> {
     let mut cmd = std::process::Command::new("ffmpeg");
-    cmd.args(["-hide_banner", "-loglevel", "error", "-y"]).args(args);
+    cmd.args(["-hide_banner", "-loglevel", "error", "-y"])
+        .args(args);
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(0x0800_0000); // no console window
     }
-    let out = cmd.output().map_err(|e| format!("ffmpeg not found ({e})"))?;
+    let out = cmd
+        .output()
+        .map_err(|e| format!("ffmpeg not found ({e})"))?;
     if out.status.success() {
         Ok(())
     } else {
-        Err(String::from_utf8_lossy(&out.stderr).lines().last().unwrap_or("ffmpeg failed").to_string())
+        Err(String::from_utf8_lossy(&out.stderr)
+            .lines()
+            .last()
+            .unwrap_or("ffmpeg failed")
+            .to_string())
     }
 }
 
 /// The user's edits, kept in meta.json and applied to the original on every render.
 struct Edit {
-    rot: u32,                   // clockwise degrees: 0 / 90 / 180 / 270
-    crop: Option<[f64; 4]>,     // x, y, w, h as fractions of the rotated picture
-    neg: bool,                  // colour negative
+    rot: u32,               // clockwise degrees: 0 / 90 / 180 / 270
+    crop: Option<[f64; 4]>, // x, y, w, h as fractions of the rotated picture
+    neg: bool,              // colour negative
 }
 
 impl Edit {
@@ -85,7 +105,11 @@ impl Edit {
             let v: Vec<f64> = a.iter().filter_map(|x| x.as_f64()).collect();
             (v.len() == 4).then(|| [v[0], v[1], v[2], v[3]])
         });
-        Edit { rot: m["rot"].as_u64().unwrap_or(0) as u32 % 360, crop, neg: m["neg"].as_bool().unwrap_or(false) }
+        Edit {
+            rot: m["rot"].as_u64().unwrap_or(0) as u32 % 360,
+            crop,
+            neg: m["neg"].as_bool().unwrap_or(false),
+        }
     }
 
     /// ffmpeg filters (ending in ',') applied before fitting to the robot screen.
@@ -122,9 +146,14 @@ fn convert(folder: &Path, src: &Path, still: bool, q: u32, edit: &Edit) -> Resul
     let fit = format!("{}scale=320:240:force_original_aspect_ratio=decrease,pad=320:240:(ow-iw)/2:(oh-ih)/2:black", edit.filters());
     let fit = fit.as_str();
     let out = folder.join("f%04d.jpg");
-    let (src, out, qs) = (src.to_string_lossy().to_string(), out.to_string_lossy().to_string(), q.to_string());
+    let (src, out, qs) = (
+        src.to_string_lossy().to_string(),
+        out.to_string_lossy().to_string(),
+        q.to_string(),
+    );
     if still {
-        ffmpeg(&["-i", &src, "-vf", fit, "-frames:v", "1", "-q:v", &qs, &out])?; // 4:2:0 (robot decoder's MCU strip is 16 rows)
+        ffmpeg(&["-i", &src, "-vf", fit, "-frames:v", "1", "-q:v", &qs, &out])?;
+    // 4:2:0 (robot decoder's MCU strip is 16 rows)
     } else {
         let vf = format!("fps={FPS},{fit}");
         let t = MAX_SECS.to_string();
@@ -138,10 +167,16 @@ fn convert(folder: &Path, src: &Path, still: bool, q: u32, edit: &Edit) -> Resul
 fn render(id: &str, src: &Path, still: bool, edit: &Edit) -> Result<usize, String> {
     let folder = dir().join(id);
     let mut n = 0;
-    let (cap, qs): (u64, &[u32]) = if still { (MAX_STILL, &[2, 3, 5, 9, 14, 20, 31]) } else { (MAX_FRAME, &[5, 9, 14, 20, 28, 31]) };
+    let (cap, qs): (u64, &[u32]) = if still {
+        (MAX_STILL, &[2, 3, 5, 9, 14, 20, 31])
+    } else {
+        (MAX_FRAME, &[5, 9, 14, 20, 28, 31])
+    };
     for &q in qs {
         n = convert(&folder, src, still, q, edit)?;
-        let too_big = frames(id).iter().any(|f| std::fs::metadata(f).map(|m| m.len() > cap).unwrap_or(true));
+        let too_big = frames(id)
+            .iter()
+            .any(|f| std::fs::metadata(f).map(|m| m.len() > cap).unwrap_or(true));
         if !too_big {
             break;
         }
@@ -169,7 +204,10 @@ pub fn edit(id: &str, change: impl FnOnce(&mut Value)) -> Result<(), String> {
         return Err("no such media".into());
     }
     let folder = dir().join(id);
-    let mut meta: Value = std::fs::read_to_string(folder.join("meta.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).ok_or("no such media")?;
+    let mut meta: Value = std::fs::read_to_string(folder.join("meta.json"))
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .ok_or("no such media")?;
     let src = source_of(id)?;
     change(&mut meta);
     let still = meta["fps"].as_u64().unwrap_or(0) == 0;
@@ -180,7 +218,10 @@ pub fn edit(id: &str, change: impl FnOnce(&mut Value)) -> Result<(), String> {
     let n = render(id, &src, still, &Edit::from_meta(&meta))?;
     meta["frames"] = json!(n);
     std::fs::write(folder.join("meta.json"), meta.to_string()).map_err(|e| e.to_string())?;
-    crate::log(&format!("media: edited {id} (rot {}, crop {}, neg {})", meta["rot"], meta["crop"], meta["neg"]));
+    crate::log(&format!(
+        "media: edited {id} (rot {}, crop {}, neg {})",
+        meta["rot"], meta["crop"], meta["neg"]
+    ));
     if was_playing {
         play(id)?;
     }
@@ -204,13 +245,23 @@ fn preview(id: &str) -> Result<Vec<u8>, String> {
         return Err("no such media".into());
     }
     let folder = dir().join(id);
-    let meta: Value = std::fs::read_to_string(folder.join("meta.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).ok_or("no such media")?;
+    let meta: Value = std::fs::read_to_string(folder.join("meta.json"))
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .ok_or("no such media")?;
     let rot = Edit::from_meta(&meta).rot;
     let out = folder.join(format!("preview_{rot}.jpg"));
     if !out.exists() {
-        let e = Edit { rot, crop: None, neg: false };
+        let e = Edit {
+            rot,
+            crop: None,
+            neg: false,
+        };
         let vf = format!("{}scale='min(640,iw)':-2", e.filters());
-        let (src, o) = (source_of(id)?.to_string_lossy().to_string(), out.to_string_lossy().to_string());
+        let (src, o) = (
+            source_of(id)?.to_string_lossy().to_string(),
+            out.to_string_lossy().to_string(),
+        );
         ffmpeg(&["-i", &src, "-vf", &vf, "-frames:v", "1", "-q:v", "3", &o])?;
     }
     std::fs::read(&out).map_err(|e| e.to_string())
@@ -221,12 +272,27 @@ pub fn import(name: &str, bytes: &[u8]) -> Result<String, String> {
     if bytes.is_empty() {
         return Err("empty file".into());
     }
-    let ext = Path::new(name).extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    let ext = Path::new(name)
+        .extension()
+        .map(|e| e.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
     let still = matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "bmp" | "webp");
-    let kind = if still { "image" } else if ext == "gif" { "gif" } else { "video" };
+    let kind = if still {
+        "image"
+    } else if ext == "gif" {
+        "gif"
+    } else {
+        "video"
+    };
     let stem: String = Path::new(name)
         .file_stem()
-        .map(|s| s.to_string_lossy().chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').take(24).collect())
+        .map(|s| {
+            s.to_string_lossy()
+                .chars()
+                .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+                .take(24)
+                .collect()
+        })
         .unwrap_or_default();
     let added = crate::server::unix_now();
     let id = format!("{}-{added}", if stem.is_empty() { "media" } else { &stem });
@@ -234,7 +300,16 @@ pub fn import(name: &str, bytes: &[u8]) -> Result<String, String> {
     std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
     let src = folder.join(format!("src.{}", if ext.is_empty() { "bin" } else { &ext }));
     std::fs::write(&src, bytes).map_err(|e| e.to_string())?;
-    let n = render(&id, &src, still, &Edit { rot: 0, crop: None, neg: false })?;
+    let n = render(
+        &id,
+        &src,
+        still,
+        &Edit {
+            rot: 0,
+            crop: None,
+            neg: false,
+        },
+    )?;
     if n == 0 {
         let _ = std::fs::remove_dir_all(&folder);
         return Err("couldn't read that file".into());
@@ -246,14 +321,17 @@ pub fn import(name: &str, bytes: &[u8]) -> Result<String, String> {
 }
 
 fn send_frame(agent: &ureq::Agent, base: &str, jpg: &[u8]) -> Result<(), String> {
-    const B: &str = "BellFrameBoundary7d3";
+    const B: &str = "NyxieFrameBoundary7d3";
     let mut body = Vec::with_capacity(jpg.len() + 200);
     body.extend_from_slice(format!("--{B}\r\nContent-Disposition: form-data; name=\"f\"; filename=\"f.jpg\"\r\nContent-Type: image/jpeg\r\n\r\n").as_bytes());
     body.extend_from_slice(jpg);
     body.extend_from_slice(format!("\r\n--{B}--\r\n").as_bytes());
     agent
         .post(&format!("{base}/api/frame"))
-        .set("Content-Type", &format!("multipart/form-data; boundary={B}"))
+        .set(
+            "Content-Type",
+            &format!("multipart/form-data; boundary={B}"),
+        )
         .send_bytes(&body)
         .map(|_| ())
         .map_err(|e| e.to_string())
@@ -269,18 +347,29 @@ pub fn play(id: &str) -> Result<(), String> {
     if fr.is_empty() {
         return Err("no such media".into());
     }
-    let meta: Value = std::fs::read_to_string(dir().join(id).join("meta.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(Value::Null);
+    let meta: Value = std::fs::read_to_string(dir().join(id).join("meta.json"))
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or(Value::Null);
     let fps = meta["fps"].as_u64().unwrap_or(0) as u32;
     let gen = GEN.fetch_add(1, Ordering::SeqCst) + 1;
-    if let Ok(mut p) = PLAYING.lock() { *p = Some(id.to_string()); }
+    if let Ok(mut p) = PLAYING.lock() {
+        *p = Some(id.to_string());
+    }
     let id = id.to_string();
     std::thread::spawn(move || {
         let jpgs: Vec<Vec<u8>> = fr.iter().filter_map(|p| std::fs::read(p).ok()).collect();
         if jpgs.is_empty() {
             return;
         }
-        let agent = ureq::AgentBuilder::new().timeout(Duration::from_secs(4)).build();
-        let frame_time = if fps > 0 { Duration::from_millis(1000 / fps as u64) } else { Duration::ZERO };
+        let agent = ureq::AgentBuilder::new()
+            .timeout(Duration::from_secs(4))
+            .build();
+        let frame_time = if fps > 0 {
+            Duration::from_millis(1000 / fps as u64)
+        } else {
+            Duration::ZERO
+        };
         let mut fails = 0;
         let mut shown = 0u64;
         let started = Instant::now();
@@ -325,7 +414,7 @@ pub fn play(id: &str) -> Result<(), String> {
             }
             if fps == 0 {
                 // Still image: resend every 3 s. The robot drops media mode after 6 s without a
-                // frame, so a crashed/closed Bell never leaves it frozen on a picture.
+                // frame, so a crashed/closed Nyxie never leaves it frozen on a picture.
                 for _ in 0..30 {
                     if GEN.load(Ordering::SeqCst) != gen {
                         break 'outer;
@@ -335,9 +424,14 @@ pub fn play(id: &str) -> Result<(), String> {
             }
         }
         let secs = started.elapsed().as_secs_f32().max(0.1);
-        crate::log(&format!("media: {id} stopped after {shown} frames ({:.1} fps)", shown as f32 / secs));
+        crate::log(&format!(
+            "media: {id} stopped after {shown} frames ({:.1} fps)",
+            shown as f32 / secs
+        ));
         if GEN.load(Ordering::SeqCst) == gen && fps > 0 {
-            if let Ok(mut p) = PLAYING.lock() { *p = None; }
+            if let Ok(mut p) = PLAYING.lock() {
+                *p = None;
+            }
         }
     });
     Ok(())
@@ -346,7 +440,9 @@ pub fn play(id: &str) -> Result<(), String> {
 /// Stops the stream only (the robot itself is leaving media mode, e.g. a screen was picked).
 pub fn stop_stream() {
     GEN.fetch_add(1, Ordering::SeqCst);
-    if let Ok(mut p) = PLAYING.lock() { *p = None; }
+    if let Ok(mut p) = PLAYING.lock() {
+        *p = None;
+    }
 }
 
 /// Stops streaming and hands the screen back to the face.
@@ -361,7 +457,9 @@ pub fn stop() {
 fn respond(req: Request, v: Value) {
     let code = if v["ok"] == false { 400 } else { 200 };
     let _ = req.respond(
-        Response::from_string(v.to_string()).with_status_code(code).with_header(Header::from_bytes("Content-Type", "application/json").unwrap()),
+        Response::from_string(v.to_string())
+            .with_status_code(code)
+            .with_header(Header::from_bytes("Content-Type", "application/json").unwrap()),
     );
 }
 
@@ -393,7 +491,10 @@ pub fn handle(mut req: Request) {
         (Method::Post, "/api/media/play") => {
             let mut s = String::new();
             let _ = req.as_reader().take(1 << 16).read_to_string(&mut s);
-            let id = serde_json::from_str::<Value>(&s).ok().and_then(|b| b["id"].as_str().map(String::from)).unwrap_or_default();
+            let id = serde_json::from_str::<Value>(&s)
+                .ok()
+                .and_then(|b| b["id"].as_str().map(String::from))
+                .unwrap_or_default();
             match play(&id) {
                 Ok(()) => state(),
                 Err(e) => json!({ "ok": false, "err": e }),
@@ -402,7 +503,10 @@ pub fn handle(mut req: Request) {
         (Method::Post, "/api/media/rotate") => {
             let mut s = String::new();
             let _ = req.as_reader().take(1 << 16).read_to_string(&mut s);
-            let id = serde_json::from_str::<Value>(&s).ok().and_then(|b| b["id"].as_str().map(String::from)).unwrap_or_default();
+            let id = serde_json::from_str::<Value>(&s)
+                .ok()
+                .and_then(|b| b["id"].as_str().map(String::from))
+                .unwrap_or_default();
             match rotate(&id) {
                 Ok(()) => state(),
                 Err(e) => json!({ "ok": false, "err": e }),
@@ -411,8 +515,13 @@ pub fn handle(mut req: Request) {
         (Method::Post, "/api/media/invert") => {
             let mut s = String::new();
             let _ = req.as_reader().take(1 << 16).read_to_string(&mut s);
-            let id = serde_json::from_str::<Value>(&s).ok().and_then(|b| b["id"].as_str().map(String::from)).unwrap_or_default();
-            match edit(&id, |m| m["neg"] = json!(!m["neg"].as_bool().unwrap_or(false))) {
+            let id = serde_json::from_str::<Value>(&s)
+                .ok()
+                .and_then(|b| b["id"].as_str().map(String::from))
+                .unwrap_or_default();
+            match edit(&id, |m| {
+                m["neg"] = json!(!m["neg"].as_bool().unwrap_or(false))
+            }) {
                 Ok(()) => state(),
                 Err(e) => json!({ "ok": false, "err": e }),
             }
@@ -423,7 +532,9 @@ pub fn handle(mut req: Request) {
             let _ = req.as_reader().take(1 << 16).read_to_string(&mut s);
             let b: Value = serde_json::from_str(&s).unwrap_or(Value::Null);
             let id = b["id"].as_str().unwrap_or("").to_string();
-            let crop = Edit::from_meta(&json!({ "crop": b["crop"] })).crop.and_then(clean_crop);
+            let crop = Edit::from_meta(&json!({ "crop": b["crop"] }))
+                .crop
+                .and_then(clean_crop);
             match edit(&id, |m| m["crop"] = json!(crop)) {
                 Ok(()) => state(),
                 Err(e) => json!({ "ok": false, "err": e }),
@@ -432,7 +543,10 @@ pub fn handle(mut req: Request) {
         (Method::Get, p) if p.starts_with("/api/media/preview/") => {
             match preview(&p["/api/media/preview/".len()..]) {
                 Ok(jpg) => {
-                    let _ = req.respond(Response::from_data(jpg).with_header(Header::from_bytes("Content-Type", "image/jpeg").unwrap()));
+                    let _ = req
+                        .respond(Response::from_data(jpg).with_header(
+                            Header::from_bytes("Content-Type", "image/jpeg").unwrap(),
+                        ));
                     return;
                 }
                 Err(e) => json!({ "ok": false, "err": e }),
@@ -464,7 +578,10 @@ fn urlencoding_decode(s: &str) -> String {
     while i < b.len() {
         match b[i] {
             b'%' if i + 2 < b.len() => {
-                if let Some(v) = std::str::from_utf8(&b[i + 1..i + 3]).ok().and_then(|h| u8::from_str_radix(h, 16).ok()) {
+                if let Some(v) = std::str::from_utf8(&b[i + 1..i + 3])
+                    .ok()
+                    .and_then(|h| u8::from_str_radix(h, 16).ok())
+                {
                     out.push(v);
                     i += 3;
                     continue;

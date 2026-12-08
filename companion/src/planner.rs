@@ -20,7 +20,11 @@ pub struct Plan {
 }
 
 fn fmt_dur(m: u32) -> String {
-    if m < 60 { format!("{m}m") } else { format!("{}h {:02}m", m / 60, m % 60) }
+    if m < 60 {
+        format!("{m}m")
+    } else {
+        format!("{}h {:02}m", m / 60, m % 60)
+    }
 }
 
 pub fn plan(store: &Store, now: &LocalTime) -> Plan {
@@ -46,7 +50,11 @@ pub fn plan(store: &Store, now: &LocalTime) -> Plan {
             }
         }
     }
-    let window = next.as_ref().map(|(t, _, _)| t - nowm).unwrap_or(free).min(free);
+    let window = next
+        .as_ref()
+        .map(|(t, _, _)| t - nowm)
+        .unwrap_or(free)
+        .min(free);
 
     let best = store.best_hours();
     let deep_time = best.is_empty() || best.contains(&now.hour);
@@ -61,12 +69,18 @@ pub fn plan(store: &Store, now: &LocalTime) -> Plan {
             Some(_) => 3,
         };
         let hard_rank = if t.hard == deep_time { 0 } else { 1 };
-        (due_rank, std::cmp::Reverse(t.priority), hard_rank, t.est_min)
+        (
+            due_rank,
+            std::cmp::Reverse(t.priority),
+            hard_rank,
+            t.est_min,
+        )
     });
 
     // Tasks due later than today don't compete for today's time.
-    let (future, candidates): (Vec<Task>, Vec<Task>) =
-        open.into_iter().partition(|t| t.due.as_deref().is_some_and(|d| d > today.as_str()));
+    let (future, candidates): (Vec<Task>, Vec<Task>) = open
+        .into_iter()
+        .partition(|t| t.due.as_deref().is_some_and(|d| d > today.as_str()));
 
     let now_task = candidates
         .iter()
@@ -93,10 +107,19 @@ pub fn plan(store: &Store, now: &LocalTime) -> Plan {
 
     let tip = if let Some(t) = &now_task {
         if t.est_min > window && window > 0 {
-            format!("Only {} before {} - start \"{}\" and pick it up after.", fmt_dur(window),
-                next.as_ref().map(|n| n.2.clone()).unwrap_or_default(), t.title)
+            format!(
+                "Only {} before {} - start \"{}\" and pick it up after.",
+                fmt_dur(window),
+                next.as_ref().map(|n| n.2.clone()).unwrap_or_default(),
+                t.title
+            )
         } else {
-            format!("You've got {}. Do \"{}\" now (~{}).", fmt_dur(window), t.title, fmt_dur(t.est_min))
+            format!(
+                "You've got {}. Do \"{}\" now (~{}).",
+                fmt_dur(window),
+                t.title,
+                fmt_dur(t.est_min)
+            )
         }
     } else if free == 0 {
         "Day's done. Rest - tomorrow-you will thank you.".into()

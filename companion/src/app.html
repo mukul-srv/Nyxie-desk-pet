@@ -1,22 +1,21 @@
 <!doctype html><html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Bell</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;800&display=swap" rel="stylesheet">
+<title>Nyxie</title>
 <style>
-:root{--bg:#000;--card:#0a0a0b;--card2:#101011;--line:#1d1d20;--txt:#f5f5f3;--dim:#8a8a90;--mute:#5d5d63;
---acc:#f5f5f3;--acc2:#c9c9c4;--ok:#f5f5f3;--warn:#ff6b5a;--r:20px;--field:#070708}
-*{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--txt);font-family:"Plus Jakarta Sans",system-ui,"Nirmala UI",sans-serif;-webkit-font-smoothing:antialiased}
-body{background:radial-gradient(900px 480px at 50% -20%,rgba(255,255,255,.05),transparent 60%),var(--bg);min-height:100vh}
+:root{--bg:#080b05;--card:#10140b;--card2:#171d0f;--line:#303b22;--txt:#f2f7e9;--dim:#b7c4a3;--mute:#899873;
+--acc:#b5ff38;--acc2:#d2ff82;--ok:#b5ff38;--warn:#ff8a63;--r:20px;--field:#0c1008}
+*{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--txt);font-family:"Segoe UI",system-ui,"Nirmala UI",sans-serif;-webkit-font-smoothing:antialiased}
+body{background:radial-gradient(900px 480px at 50% -20%,rgba(181,255,56,.09),transparent 60%),var(--bg);min-height:100vh}
+::selection{background:var(--acc);color:#101407}
+input,textarea,select{caret-color:var(--acc)}
 .shell{display:grid;grid-template-columns:220px 1fr;min-height:100vh}
 nav{border-right:1px solid var(--line);padding:26px 16px;position:sticky;top:0;height:100vh;display:flex;flex-direction:column;gap:4px}
 .logo{display:flex;align-items:center;gap:10px;font-weight:800;font-size:22px;letter-spacing:-.02em;margin:0 8px 22px}
-.eyes{display:flex;gap:5px}.eyes i{width:12px;height:16px;border-radius:5px;background:var(--acc);display:block;animation:bl 4.5s infinite}
-@keyframes bl{0%,93%,100%{transform:scaleY(1)}96%{transform:scaleY(.1)}}
+.logo img{width:34px;height:34px;object-fit:contain;image-rendering:auto;filter:drop-shadow(0 0 8px rgba(181,255,56,.16))}
 nav a{color:var(--dim);text-decoration:none;padding:10px 12px;border-radius:12px;font-weight:500;cursor:pointer;display:flex;gap:10px;align-items:center}
-nav a:hover{color:var(--txt);background:var(--card)}nav a.on{color:var(--txt);background:var(--card2);box-shadow:inset 0 0 0 1px var(--line)}
+nav a:hover{color:var(--txt);background:var(--card)}nav a.on{color:var(--acc);background:var(--card2);box-shadow:inset 0 0 0 1px var(--line)}
 nav .foot{margin-top:auto;font-size:12px;color:var(--mute);padding:0 12px}
-.dot{width:8px;height:8px;border-radius:50%;display:inline-block;background:var(--mute)}.dot.on{background:var(--ok)}
+.dot{width:8px;height:8px;border-radius:50%;display:inline-block;background:var(--mute)}.dot.on{background:var(--ok);box-shadow:0 0 10px rgba(181,255,56,.35)}
 main{padding:34px 40px 80px;max-width:1180px;width:100%}
 h1{font-size:34px;letter-spacing:-.03em;margin:0;font-weight:800}
 .sub{color:var(--dim);font-size:14px}
@@ -31,18 +30,20 @@ h1{font-size:34px;letter-spacing:-.03em;margin:0;font-weight:800}
 .tip{color:var(--acc2);font-size:15px}
 .pills{display:flex;gap:8px;flex-wrap:wrap}.pill{font-size:12px;padding:5px 10px;border-radius:999px;border:1px solid var(--line);color:var(--dim);background:var(--field)}
 .pill.hi{color:var(--warn);border-color:#3a1d1a}.pill.hard{color:var(--acc);border-color:#2a2a2e}
-button{font:inherit;font-size:14px;color:var(--txt);background:#141416;border:1px solid var(--line);border-radius:12px;padding:10px 14px;cursor:pointer;transition:.15s}
-button:hover{border-color:var(--acc);color:var(--acc)}button.pri{background:var(--acc);color:#000;border-color:var(--acc);font-weight:700}
-button.pri:hover{filter:brightness(1.08);color:#000}button.ghost{background:transparent}button.sm{padding:6px 10px;font-size:12px;border-radius:9px}
+button{font:inherit;font-size:14px;color:var(--txt);background:#171d10;border:1px solid var(--line);border-radius:12px;padding:10px 14px;cursor:pointer;transition:background-color .15s ease,border-color .15s ease,color .15s ease}
+button:hover{border-color:var(--acc);color:var(--acc)}button.pri{background:var(--acc);color:#101407;border-color:var(--acc);font-weight:700}
+button.pri:hover{filter:brightness(1.06);color:#101407}button.ghost{background:transparent}button.sm{padding:6px 10px;font-size:12px;border-radius:9px}
 input,select{font:inherit;color:var(--txt);background:var(--field);border:1px solid var(--line);border-radius:12px;padding:11px 13px;width:100%;outline:none}
 input:focus,select:focus{border-color:var(--acc)}
+input::placeholder,textarea::placeholder{color:var(--mute);opacity:1}
+:focus-visible{outline:2px solid var(--acc);outline-offset:3px}
 .row{display:flex;gap:10px;align-items:center}.row>.grow{flex:1}
 .list{display:flex;flex-direction:column}
 .item{display:flex;align-items:center;gap:12px;padding:12px 4px;border-top:1px solid var(--line)}.item:first-child{border-top:0}
 .item .t{flex:1;min-width:0}.item .t b{font-weight:600;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .item .t span{color:var(--dim);font-size:12px}
 .check{width:22px;height:22px;border-radius:7px;border:2px solid var(--mute);cursor:pointer;flex:0 0 auto;display:grid;place-items:center;transition:.15s}
-.check:hover{border-color:var(--ok)}.check.on{background:var(--ok);border-color:var(--ok)}.check.on:after{content:"";width:6px;height:10px;border:solid #000;border-width:0 2px 2px 0;transform:rotate(45deg) translate(-1px,-1px)}
+.check:hover{border-color:var(--ok)}.check.on{background:var(--ok);border-color:var(--ok)}.check.on:after{content:"";width:6px;height:10px;border:solid #101407;border-width:0 2px 2px 0;transform:rotate(45deg) translate(-1px,-1px)}
 .later .t b{color:var(--dim)}
 .x{opacity:0;color:var(--mute);cursor:pointer;padding:4px 6px}.item:hover .x{opacity:1}.x:hover{color:var(--warn)}
 .big{font-size:44px;font-weight:800;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
@@ -61,18 +62,23 @@ input:focus,select:focus{border-color:var(--acc)}
 .chip:hover{border-color:var(--warn);color:var(--warn)}
 .empty{color:var(--mute);font-size:14px;padding:10px 0}
 .focusring{display:flex;align-items:center;gap:18px}
-.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(90px);background:#111113;border:1px solid var(--line);padding:11px 16px;border-radius:12px;transition:.25s;font-size:14px;z-index:9}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(90px);background:#12170d;border:1px solid var(--line);padding:11px 16px;border-radius:12px;transition:transform .25s ease,opacity .25s ease;font-size:14px;z-index:9}
 .toast.show{transform:translateX(-50%)}
 .page{display:none}.page.on{display:block}
 .hint{color:var(--mute);font-size:12px;margin-top:8px}
 
-/* ---- Ask Bell / notes / palette ---- */
+/* ---- Ask Nyxie / notes / palette ---- */
 .chat{display:flex;flex-direction:column;height:calc(100vh - 190px);min-height:420px}
 html.native .chat{height:calc(100vh - 228px)}
+.approval{display:flex;align-items:center;justify-content:space-between;gap:18px;margin:0 0 16px;padding:16px 18px;border:1px solid #796226;border-radius:16px;background:#19150b}
+.approval.hidden{display:none}
+.approval p{margin:5px 0 0;color:var(--dim);font-size:13px;line-height:1.45}
+.approval .actions{display:flex;gap:8px;flex:0 0 auto}
+.approval .warn{color:#f5ca73}
 .msgs{flex:1;overflow:auto;display:flex;flex-direction:column;gap:12px;padding:6px 4px 18px}
 .msg{max-width:72%;padding:12px 16px;border-radius:18px;line-height:1.5;font-size:15px;white-space:pre-wrap;animation:pop .22s ease}
-.msg.u{align-self:flex-end;background:var(--txt);color:#000;border-bottom-right-radius:6px}
-.msg.b{align-self:flex-start;background:var(--card2);border:1px solid var(--line);border-bottom-left-radius:6px}
+.msg.u{align-self:flex-end;background:var(--acc);color:#101407;border-bottom-right-radius:6px}
+.msg.b{align-self:flex-start;background:#11170d;border:1px solid #354326;border-bottom-left-radius:6px}
 .msg .did{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}.msg .did span{font-size:11px;padding:3px 8px;border-radius:99px;border:1px solid var(--line);color:var(--dim)}
 .msg.typing{color:var(--dim)}.msg.typing i{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--dim);margin:0 2px;animation:dots 1s infinite}
 .msg.typing i:nth-child(2){animation-delay:.15s}.msg.typing i:nth-child(3){animation-delay:.3s}
@@ -82,7 +88,7 @@ html.native .chat{height:calc(100vh - 228px)}
 .composer textarea{flex:1;resize:none;border:0;background:transparent;color:var(--txt);font:inherit;font-size:15px;outline:none;max-height:140px;padding:8px}
 .sugg{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 12px}.sugg button{border-radius:99px;font-size:13px;padding:8px 13px}
 .face{width:46px;height:30px;border-radius:12px;background:#000;border:1px solid var(--line);display:flex;gap:7px;align-items:center;justify-content:center}
-.face i{width:8px;height:12px;border-radius:4px;background:var(--txt);animation:bl 4.5s infinite}
+.face i{width:8px;height:12px;border-radius:4px;background:var(--acc);animation:bl 4.5s infinite}
 .face.think i{animation:think .9s infinite}@keyframes think{0%,100%{transform:translateX(-3px)}50%{transform:translateX(3px)}}
 .aist{font-size:12px;color:var(--mute);display:flex;align-items:center;gap:6px}
 textarea.big{width:100%;min-height:180px;resize:vertical;font:inherit;color:var(--txt);background:var(--field);border:1px solid var(--line);border-radius:14px;padding:14px;outline:none}
@@ -94,10 +100,6 @@ textarea.big:focus{border-color:var(--acc)}
 .pal{position:fixed;inset:0;background:rgba(0,0,0,.62);backdrop-filter:blur(8px);z-index:40;display:none;align-items:flex-start;justify-content:center;padding-top:14vh}
 .pal.on{display:flex}.pal .box{width:85vw;max-width:900px;background:var(--card);border:1px solid var(--line);border-radius:22px;padding:24px;box-shadow:0 30px 80px rgba(0,0,0,.6)}
 .pal input{font-size:20px;padding:16px 18px;border-radius:14px}.pal .out{margin-top:16px;font-size:15px;line-height:1.55;white-space:pre-wrap;color:var(--dim);min-height:22px}
-.mic{width:46px;height:46px;border-radius:50%;padding:0;display:grid;place-items:center;flex:0 0 auto}
-.mic svg{width:20px;height:20px;fill:currentColor}
-.mic.rec{background:var(--warn);border-color:var(--warn);color:#000;animation:pulse 1.2s infinite}
-.mic.busy{opacity:.6}
 @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(255,107,90,.5)}70%{box-shadow:0 0 0 14px rgba(255,107,90,0)}100%{box-shadow:0 0 0 0 rgba(255,107,90,0)}}
 .level{height:4px;border-radius:4px;background:var(--line);overflow:hidden;margin-top:8px;display:none}.level i{display:block;height:100%;width:0;background:var(--txt);transition:width .06s}
 .level.on{display:block}
@@ -112,33 +114,41 @@ html.native .titlebar{display:flex;position:fixed;inset:0 0 auto 0;height:38px;z
 .titlebar .wb button:hover{background:#18181a;color:var(--txt)}.titlebar .wb button.cl:hover{background:#c42b1c;color:#fff}
 .titlebar svg{width:10px;height:10px;stroke:currentColor;stroke-width:1.2;fill:none}
 html.native .shell{padding-top:38px}html.native nav{top:38px;height:calc(100vh - 38px)}
-html.native ::-webkit-scrollbar{width:10px}html.native ::-webkit-scrollbar-thumb{background:#1d1d20;border-radius:9px;border:3px solid #000}
-html.native ::-webkit-scrollbar-track{background:#000}
+html.native ::-webkit-scrollbar{width:10px}html.native ::-webkit-scrollbar-thumb{background:#39472a;border-radius:9px;border:3px solid var(--bg)}
+html.native ::-webkit-scrollbar-thumb:hover{background:var(--acc)}html.native ::-webkit-scrollbar-track{background:var(--bg)}
+@media (prefers-reduced-motion: reduce){.eyes i,.face i,.msg,.msg.typing i{animation:none!important}button,.switch,.toast,.check{transition:none!important}}
 .views{display:flex;gap:10px;flex-wrap:wrap}.views button{flex:1;min-width:110px;padding:16px 12px;display:flex;flex-direction:column;gap:6px;align-items:center}
 .views button b{font-size:15px}.views button span{font-size:11px;color:var(--mute)}
+.notch-sample{height:56px;width:90px;display:grid;place-items:center;background:#050506;border-radius:0 0 18px 18px;flex:none}
+.notch-sample img{width:50px;height:50px;object-fit:contain;pointer-events:none}
+.notch-sample.capsule{width:74px;background:#16131f;border-radius:0 0 32px 32px}
+.notch-sample.pixel{width:82px;background:#131d10;border-radius:0;clip-path:polygon(0 0,100% 0,100% 78%,94% 78%,94% 88%,88% 88%,88% 100%,12% 100%,12% 88%,6% 88%,6% 78%,0 78%)}
+.notch-sample.chisel{width:78px;background:#202823;border-radius:0;clip-path:polygon(0 0,100% 0,100% 67%,81% 100%,19% 100%,0 67%)}
+#notch-styles [aria-pressed=true]{border-color:var(--acc);background:#192213}
+.wardrobe{display:grid;grid-template-columns:126px minmax(0,1fr);align-items:center;gap:14px}
+#costume-preview{width:126px;height:112px;object-fit:contain;background:#141c17;border:1px solid var(--line);border-radius:16px}
+.look-field{display:flex;flex-direction:column;gap:6px;margin:0 0 10px;color:var(--dim)}
+.look-field select{width:100%;background:var(--bg);color:var(--txt);border:1px solid var(--line);border-radius:9px;padding:8px;font:inherit}
+#notification-panel{margin:0 0 0 auto;height:100%;max-height:100%;width:min(440px,100%);max-width:100%;background:var(--card);color:var(--txt);border:1px solid var(--line);border-radius:18px 0 0 18px;padding:22px;overflow:auto}
+#notification-panel::backdrop{background:#080b09a8}
+#notification-panel header{display:flex;align-items:center;justify-content:space-between;gap:10px}
+#notification-panel h2{margin:0}
+#notification-detail{margin:22px 0;overflow-wrap:anywhere}
+#notification-detail p{white-space:pre-wrap;line-height:1.6}
 </style>
 <script>if(new URLSearchParams(location.search).has("native"))document.documentElement.classList.add("native")</script>
 </head><body>
-<div id="cropdlg" style="display:none;position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.72);align-items:center;justify-content:center" onclick="if(event.target===this)cropClose()">
-  <div style="background:var(--card,#16161c);border:1px solid var(--line,#2a2a33);border-radius:14px;padding:18px;max-width:640px;width:92vw">
-    <div class="row" style="justify-content:space-between;margin-bottom:10px"><b>Crop for the robot</b><span class="hint" style="margin:0">drag a box over the part to keep</span></div>
-    <div id="cropwrap" style="position:relative;display:inline-block;user-select:none;cursor:crosshair;line-height:0;max-width:100%">
-      <img id="cropimg" draggable="false" style="max-width:100%;max-height:60vh;display:block">
-      <div id="cropbox" style="position:absolute;border:2px solid var(--acc,#ff7e14);box-shadow:0 0 0 9999px rgba(0,0,0,.55);display:none;pointer-events:none"></div>
-    </div>
-    <div class="row" style="margin-top:12px;gap:8px;flex-wrap:wrap">
-      <label class="hint" style="margin:0;display:flex;gap:6px;align-items:center"><input type="checkbox" id="crop43" checked> robot screen shape (4:3, fills the screen)</label>
-      <span style="flex:1"></span>
-      <button class="ghost" onclick="cropApply(null)">Reset</button><button class="ghost" onclick="cropClose()">Cancel</button><button class="pri" onclick="cropApply(CROP.box)">Apply</button>
-    </div>
-  </div>
-</div>
+<dialog id="notification-panel" aria-labelledby="notification-panel-heading">
+  <header><h2 id="notification-panel-heading">Notification</h2><button type="button" id="notification-close">Close</button></header>
+  <div id="notification-detail" aria-live="polite"></div>
+  <button type="button" class="pri" id="notification-open-app" disabled>Open app</button>
+</dialog>
 <div class="pal" id="pal" onclick="if(event.target===this)palClose()"><div class="box">
-  <input id="palin" placeholder="Ask Bell or tell it to do something...">
-  <div class="out" id="palout">Try: "add revise chapter 3 for 1h tomorrow" &middot; "pause music" &middot; "10 minute timer"</div>
+  <input id="palin" placeholder="Ask Nyxie or tell it to do something...">
+  <div class="out" id="palout">Try: "add revise chapter 3 for 1h tomorrow" &middot; "pause music" &middot; "focus for 25 minutes"</div>
 </div></div>
 <div class="titlebar" id="tbar">
-  <div class="tl"><div class="eyes"><i></i><i></i></div>Bell</div>
+  <div class="tl"><div class="eyes"><i></i><i></i></div>Nyxie</div>
   <div class="wb">
     <button onclick="win('min')" title="Minimise"><svg viewBox="0 0 10 10"><path d="M0 5h10"/></svg></button>
     <button onclick="win('max')" title="Maximise"><svg viewBox="0 0 10 10"><rect x=".5" y=".5" width="9" height="9"/></svg></button>
@@ -147,9 +157,9 @@ html.native ::-webkit-scrollbar-track{background:#000}
 </div>
 <div class="shell">
 <nav>
-  <div class="logo"><div class="eyes"><i></i><i></i></div>bell</div>
-  <a data-p="ask">Ask Bell <span class="kbd" style="margin-left:auto">Ctrl K</span></a>
-  <a data-p="dialogues">Dialogues</a>
+  <div class="logo"><img src="/assets/nyxie.png" alt="">nyxie</div>
+  <a data-p="ask">Ask Nyxie <span class="kbd" style="margin-left:auto">Ctrl K</span></a>
+  <a data-p="dialogues">Nyxie quips</a>
   <a data-p="today" class="on">Today</a>
   <a data-p="tasks">Tasks</a>
   <a data-p="remind">Reminders</a>
@@ -159,14 +169,22 @@ html.native ::-webkit-scrollbar-track{background:#000}
   <a data-p="stats">Stats</a>
   <a data-p="pet">Pet</a>
   <a data-p="settings">Settings</a>
-  <div class="foot"><span class="dot" id="petdot"></span> <span id="petst">pet offline</span></div>
+  <div class="foot"><span class="dot" id="petdot"></span> <span id="petst">Nyxie</span></div>
 </nav>
 <main>
 
-<!-- ASK BELL -->
+<!-- ASK NYXIE -->
 <section class="page" id="p-ask">
-  <div class="top"><div><h1>Ask Bell</h1><div class="sub">runs on your laptop &middot; tap the mic or press <span class="kbd">Ctrl Space</span> to talk</div></div>
+  <div class="top"><div><h1>Ask Nyxie</h1><div class="sub">runs locally on your laptop &middot; type a request; Nyxie replies in text</div></div>
     <div class="aist"><div class="face" id="aiface"><i></i><i></i></div><span id="aistat">checking brain...</span></div></div>
+  <div id="approval-bar" class="approval hidden" role="alert" aria-live="polite">
+    <div><b class="warn">Confirm before Nyxie acts</b><p id="approval-copy"></p><p>Check the app first. For a WhatsApp send, Nyxie cannot read the chat: make sure the right one is open.</p></div>
+    <div class="actions"><button class="pri" onclick="resolveApproval(true)">Confirm</button><button class="ghost" onclick="resolveApproval(false)">Cancel</button></div>
+  </div>
+  <div id="notification-dismiss-bar" class="approval hidden" role="alert" aria-live="polite">
+    <div><b class="warn">Confirm notification dismissal</b><p>Nyxie will remove the latest captured notification from her local inbox.</p></div>
+    <div class="actions"><button class="pri" onclick="confirmNotificationDismiss(true)">Confirm</button><button class="ghost" onclick="confirmNotificationDismiss(false)">Cancel</button></div>
+  </div>
   <div class="chat">
     <div class="sugg" id="sugg">
       <button onclick="askSend('Start a 25 minute timer')">25 min timer</button>
@@ -177,15 +195,14 @@ html.native ::-webkit-scrollbar-track{background:#000}
       <button onclick="askSend('Make a funny face')">Funny face</button>
     </div>
     <div class="msgs" id="msgs"></div>
-    <div class="composer"><button class="mic" id="micbtn" title="Talk (or hold Alt+Space anywhere)" onclick="micToggle()"><svg viewBox="0 0 24 24"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V22h2v-3.08A7 7 0 0 0 19 12h-2z"/></svg></button><textarea id="askin" rows="1" placeholder="Talk to Bell... (Enter to send, Shift+Enter for new line)"></textarea><button class="pri" onclick="askSend()">Send</button></div>
-    <div class="level" id="level"><i></i></div>
+    <div class="composer"><textarea id="askin" rows="1" placeholder="Message Nyxie... (Enter to send, Shift+Enter for new line)"></textarea><button class="pri" onclick="askSend()">Send</button></div>
   </div>
 </section>
 
 <!-- DIALOGUES -->
 <section class="page" id="p-dialogues">
-  <div class="top"><div><h1>Dialogues</h1><div class="sub" id="dlgsub">the character's signature lines &middot; or say "dialogue 3" / right-click the notch</div></div>
-    <button class="pri" onclick="dlgSay(0)">Next dialogue</button></div>
+  <div class="top"><div><h1>Nyxie's little quips</h1><div class="sub" id="dlgsub">original typed cat quips &middot; ask Nyxie for one in chat</div></div>
+    <button class="pri" onclick="dlgSay(0)">Show a quip</button></div>
   <div class="views" id="dlglist"></div>
 </section>
 
@@ -205,7 +222,7 @@ html.native ::-webkit-scrollbar-track{background:#000}
     <div class="card c6"><h2>Fits today</h2><div class="list" id="todayl"></div></div>
     <div class="card c6"><h2>Won't fit today</h2><div class="list later" id="laterl"></div></div>
     <div class="card c12"><h2>Plan my day <span><button class="sm pri" id="planbtn" onclick="planDay()">Make a plan</button></span></h2>
-      <div class="sub" id="planhint">Bell lays out the rest of your day from your tasks.</div><div class="planout" id="planout"></div></div>
+      <div class="sub" id="planhint">Nyxie lays out the rest of your day from your tasks.</div><div class="planout" id="planout"></div></div>
     <div class="card c6"><h2>Habits</h2><div class="list" id="habl2"></div></div>
     <div class="card c6"><h2>Up next</h2><div class="list" id="reml2"></div></div>
   </div>
@@ -214,19 +231,19 @@ html.native ::-webkit-scrollbar-track{background:#000}
 <!-- TASKS -->
 <section class="page" id="p-tasks">
   <div class="top"><div><h1>Tasks</h1><div class="sub">everything on your plate</div></div>
-    <button class="ghost" onclick="api('POST','/api/tasks-clear-done')">Clear done</button></div>
+    <button class="ghost" onclick="clearDone()">Clear done</button></div>
   <div class="grid">
     <div class="card c12"><div class="row"><input class="grow" id="qadd2" placeholder="Add a task... 40m ! tomorrow #hard"><button class="pri" onclick="quick('qadd2')">Add</button></div></div>
     <div class="card c12"><h2>Dump a list <span class="row" style="gap:8px"><button class="sm ghost" onclick="api2('/api/ai/inbox').then(()=>toast('Notepad inbox open: save to import'))">Open Notepad inbox</button></span></h2>
       <textarea class="big" id="bulk" placeholder="Paste anything: a to-do list, lecture notes, a message from your prof...&#10;&#10;e.g.&#10;finish DSA sheet tonight (2h)&#10;quantum assignment due friday!!&#10;buy notebook, call mom"></textarea>
-      <div class="row" style="margin-top:12px"><button class="pri" id="bulkbtn" onclick="bulkAdd()">Turn into tasks</button><span class="hint" style="margin:0" id="bulkst">Bell splits it into tasks with time, due date and priority.</span></div></div>
+      <div class="row" style="margin-top:12px"><button class="pri" id="bulkbtn" onclick="bulkAdd()">Turn into tasks</button><span class="hint" style="margin:0" id="bulkst">Nyxie splits it into tasks with time, due date and priority.</span></div></div>
     <div class="card c12"><div class="list" id="alltasks"></div></div>
   </div>
 </section>
 
 <!-- REMINDERS -->
 <section class="page" id="p-remind">
-  <div class="top"><div><h1>Reminders</h1><div class="sub">the pet rings, the laptop chimes</div></div></div>
+  <div class="top"><div><h1>Reminders</h1><div class="sub">Nyxie nudges you with a bubble and a cat sound</div></div></div>
   <div class="grid">
     <div class="card c12"><div class="row" style="flex-wrap:wrap">
       <input class="grow" id="rtext" placeholder="Drink water" style="min-width:200px">
@@ -260,7 +277,7 @@ html.native ::-webkit-scrollbar-track{background:#000}
   <div class="grid">
     <div class="card c6"><h2>Focus mode</h2><div class="big" id="focusleft">off</div>
       <div class="row" style="margin-top:16px"><button onclick="focus(25)">25 min</button><button onclick="focus(50)">50 min</button><button onclick="focus(90)">90 min</button><button class="ghost" onclick="focus(0)">Stop</button></div>
-      <div class="hint">Pomodoro on the pet turns this on automatically.</div></div>
+      <div class="hint">You can also start a session from Nyxie’s right-click menu.</div></div>
     <div class="card c6"><h2>Blocked while focusing</h2><div class="chips" id="blocks"></div>
       <div class="row" style="margin-top:14px"><input class="grow" id="newblock" placeholder="add keyword (e.g. twitch)"><button onclick="addBlock()">Add</button></div>
       <div class="tog" style="margin-top:8px"><span>Auto-minimise distractions</span><div class="switch" data-pref="auto_minimize"></div></div></div>
@@ -277,60 +294,37 @@ html.native ::-webkit-scrollbar-track{background:#000}
   </div>
 </section>
 
-<!-- PET -->
+<!-- DESKTOP PET -->
 <section class="page" id="p-pet">
-  <div class="top"><div><h1>Pet</h1><div class="sub" id="petinfo">-</div></div>
-    <a href="#" id="petlink" target="_blank" style="color:var(--acc)">open pet settings &rarr;</a></div>
+  <div class="top"><div><h1>Desktop pet</h1><div class="sub">Drag Nyxie to any edge or corner. Right-click her for quick controls.</div></div></div>
   <div class="grid">
-    <div class="card c6"><h2>Pomodoro on the pet</h2><div class="row"><button class="pri" onclick="pet('/api/pomodoro',{action:'start'})">Start</button><button onclick="pet('/api/pomodoro',{action:'skip'})">Skip</button><button onclick="pet('/api/pomodoro',{action:'stop'})">Stop</button></div></div>
-    <div class="card c6"><h2>Say something</h2><div class="row"><input class="grow" id="psay" placeholder="LET'S GOOO"><button class="pri" onclick="petSay()">Send</button></div></div>
-    <div class="card c12"><h2>Timer</h2>
-      <div class="row" style="flex-wrap:wrap">
-        <div class="seg" style="flex:2">
-          <button onclick="timer('start',60)">1m</button><button onclick="timer('start',300)">5m</button>
-          <button onclick="timer('start',600)">10m</button><button onclick="timer('start',900)">15m</button>
-          <button onclick="timer('start',1500)">25m</button><button onclick="timer('start',3600)">1h</button>
-        </div>
-        <input id="tmin" type="number" min="1" max="360" placeholder="min" style="width:90px">
-        <button class="pri" onclick="const m=+$('#tmin').value;m>0?timer('start',m*60):toast('enter minutes')">Start</button>
-        <button onclick="timer('pause',0)">Pause</button><button onclick="timer('resume',0)">Resume</button>
-        <button onclick="timer('add',60)">+1m</button>
-        <button class="ghost" onclick="timer('stop',0)">Stop</button>
+    <div class="card c12"><h2>Notch style</h2>
+      <div class="views" id="notch-styles" role="group" aria-label="Notch style">
+        <button type="button" data-style="classic" aria-pressed="false"><div class="notch-sample classic"><img src="/assets/nyxie.png" alt=""></div><b>Classic</b><span>Wide with soft corners</span></button>
+        <button type="button" data-style="capsule" aria-pressed="false"><div class="notch-sample capsule"><img src="/assets/nyxie.png" alt=""></div><b>Capsule</b><span>Compact with deeper curves</span></button>
+        <button type="button" data-style="pixel" aria-pressed="false"><div class="notch-sample pixel"><img src="/assets/nyxie.png" alt=""></div><b>Pixel Arcade</b><span>Stepped corners and a pixelated pet</span></button>
+        <button type="button" data-style="chisel" aria-pressed="false"><div class="notch-sample chisel"><img src="/assets/nyxie.png" alt=""></div><b>Chisel</b><span>Compact with angled corners</span></button>
       </div>
-      <div class="hint">Shows on the robot as a dot-matrix countdown. Laptop rings when it ends.</div></div>
-    <div class="card c12"><h2>Stopwatch</h2>
-      <div class="row" style="flex-wrap:wrap">
-        <button class="pri" onclick="sw('start')">Start</button><button onclick="sw('pause')">Pause</button>
-        <button onclick="sw('resume')">Resume</button><button class="ghost" onclick="sw('reset')">Reset</button>
-      </div><div class="hint">Counts up on the robot. Pause and pick up where you left off.</div></div>
-    <div class="card c12"><h2>Robot screen <span class="hint" style="margin:0;letter-spacing:0;text-transform:none">or click the pet on your screen to cycle</span></h2>
-      <div class="views">
-        <button onclick="view('face')"><b>Face</b><span>the classic</span></button>
-        <button onclick="view('music')"><b>Spotify</b><span>now playing card</span></button>
-        <button onclick="view('clock')"><b>Clock</b><span>dot-matrix time</span></button>
-        <button onclick="view('focus')"><b>Focus</b><span>pomodoro / timer</span></button>
-        <button onclick="view('life')"><b>Life</b><span>your life in weeks</span></button>
-        <button class="ghost" onclick="view('auto')"><b>Auto</b><span>let Bell decide</span></button>
-      </div>
-      <div class="tog" style="margin-top:12px"><div><b>Full screen</b><div class="hint" style="margin:0">hide the robot's bottom strip</div></div><div class="switch" id="fullsw" onclick="fullscreen()"></div></div></div>
-    <div class="card c12"><h2>Face</h2>
-      <div class="seg" id="facestyle"><button data-f="character" onclick="faceStyle('character')">Character<span class="hint" style="display:block;margin:0">All Might / Prime / Modi</span></button><button data-f="themed" onclick="faceStyle('themed')">Themed eyes<span class="hint" style="display:block;margin:0">original + their hair / helmet</span></button><button data-f="classic" onclick="faceStyle('classic')">Vanilla<span class="hint" style="display:block;margin:0">the plain eyes</span></button></div>
-      <div class="hint" style="margin:14px 0 6px">Robot eye colour (vanilla / themed eyes)</div>
-      <div class="row" style="gap:8px;flex-wrap:wrap" id="eyecols"></div>
-      <div class="hint" style="margin:14px 0 6px">Play an animation</div>
-      <div class="row" style="gap:8px;flex-wrap:wrap" id="anims"></div></div>
-    <div class="card c12"><h2>Show on the robot <span class="hint" style="margin:0;letter-spacing:0;text-transform:none">image, GIF or video (first 60 s, 8 fps)</span></h2>
-      <div class="row" style="gap:10px;flex-wrap:wrap">
-        <input type="file" id="mfile" accept="image/*,video/*,.gif" style="display:none" onchange="mediaUpload(this.files[0])">
-        <button class="pri" onclick="$('#mfile').click()">Upload &amp; show</button>
-        <button class="ghost" onclick="mediaStop()">Back to face</button>
-        <span class="hint" id="mstat" style="margin:0"></span>
-      </div>
-      <div class="list" id="mlist" style="margin-top:12px"></div></div>
-    <div class="card c12"><h2>Mood</h2><div class="row" style="flex-wrap:wrap" id="moods"></div></div>
+    </div>
+    <div class="card c6"><h2>Costumes</h2><div class="wardrobe">
+      <img id="costume-preview" src="/assets/costume/none.png" alt="Nyxie costume preview">
+      <label class="look-field">Outfit<select data-look="costume">
+        <option value="none">Classic Nyxie</option><option value="captain_america">Captain America</option><option value="iron_man">Iron Man</option><option value="thor">Thor</option><option value="loki">Loki</option><option value="doctor_doom">Doctor Doom</option><option value="scarlet_witch">Scarlet Witch</option><option value="doctor_strange">Doctor Strange</option><option value="black_panther">Black Panther</option><option value="spider_man">Spider-Man</option>
+      </select></label>
+    </div></div>
+    <div class="card c6"><h2>Speech bubble</h2>
+      <label class="look-field">Bubble width<select data-look="bubble_size"><option value="compact">Compact</option><option value="standard" selected>Standard</option><option value="wide">Wide</option></select></label>
+      <label class="look-field">Text size<select data-look="text_size"><option value="small">Small</option><option value="standard" selected>Standard</option><option value="large">Large</option></select></label>
+      <label class="look-field">Typeface<select data-look="typeface"><option value="segoe">Segoe UI</option><option value="georgia">Georgia</option><option value="consolas">Consolas</option></select></label>
+    </div>
+    <div class="card c6"><h2>Play with Nyxie</h2><div class="row" style="flex-wrap:wrap" id="desktop-scenes">
+      <button data-reaction="head scritch">Head scritch</button><button data-reaction="costume trick">Costume trick</button>
+      <button data-scene="watch a butterfly">Watch a butterfly</button><button data-scene="catnap">Catnap</button>
+      <button data-scene="toy hunt">Toy hunt</button><button data-scene="paw wash">Paw wash</button><button data-scene="box ambush">Box ambush</button>
+    </div></div>
+    <div class="card c6"><h2>Show a message</h2><div class="row"><input class="grow" id="psay" aria-label="Message" placeholder="You've got this, nyah :3"><button class="pri" onclick="petSay()">Show</button></div></div>
   </div>
 </section>
-
 <!-- SETTINGS -->
 <section class="page" id="p-settings">
   <div class="top"><div><h1>Settings</h1></div></div>
@@ -339,10 +333,63 @@ html.native ::-webkit-scrollbar-track{background:#000}
       <div class="sub">Name</div><input id="sname" onchange="pref({name:this.value})" style="margin:6px 0 14px">
       <div class="row"><div class="grow"><div class="sub">Day starts</div><input type="time" id="sstart" onchange="pref({day_start:this.value})"></div>
       <div class="grow"><div class="sub">Day ends</div><input type="time" id="send" onchange="pref({day_end:this.value})"></div></div></div>
-    <div class="card c6"><h2>Personality</h2><div class="seg" id="persona"></div>
-      <div class="tog" style="margin-top:10px"><span>Laptop sounds</span><div class="switch" data-pref="sounds"></div></div>
-      <div class="tog"><span>Speak lines out loud</span><div class="switch" data-pref="voice"></div></div>
-      <button class="sm" onclick="api('POST','/api/test-sound')">test sound</button></div>
+    <div class="card c6"><h2>Nyxie</h2>
+      <div class="sub">Anime neko text, occasional nyah, and text emoticons like :3. Spoken replies use the local voice models on this PC.</div>
+      <div class="tog" style="margin-top:10px"><span>Cat sounds</span><div class="switch" data-pref="sounds"></div></div>
+      <div class="tog" style="margin-top:10px"><span>Play on her own</span><div class="switch" data-pref="playful_idle"></div></div>
+      <div class="row" style="flex-wrap:wrap;margin-top:12px" id="nyxie-activities">
+        <button class="sm" data-scene="toy hunt">Toy hunt</button><button class="sm" data-scene="paw wash">Paw wash</button>
+        <button class="sm" data-scene="box ambush">Box ambush</button><button class="sm" data-scene="catnap">Catnap</button>
+        <button class="sm" data-scene="watch a butterfly">Watch a butterfly</button>
+      </div>
+      <div class="row" style="flex-wrap:wrap;margin-top:12px" id="nyxie-reactions">
+        <button class="sm" data-reaction="curious">Curious</button><button class="sm" data-reaction="slow blink">Slow blink</button>
+        <button class="sm" data-reaction="celebrate">Celebrate</button><button class="sm" data-reaction="alert">Alert</button>
+        <button class="sm" data-reaction="sleepy">Yawn</button>
+      </div></div>
+    <div class="card c12"><h2>Voice conversation <span class="pill" id="voice-status">off</span></h2>
+      <div class="sub">Nyxie listens locally for “Nyxie”, “Nyx”, or “Nixie”. Audio stays on this PC. Nyxie replies in English by default. Ask for Hinglish to get a reply in Latin letters.</div>
+      <div class="tog" style="margin-top:10px"><span>Wake word microphone</span><div class="switch" data-pref="voice_enabled"></div></div>
+      <div class="tog" style="margin-top:10px"><span>Spoken replies</span><div class="switch" data-pref="spoken_replies"></div></div>
+      <label class="look-field" style="margin-top:10px">Speech recognition language
+        <select id="speech-language"><option value="english">English</option><option value="hindi">Hindi</option><option value="mixed">English and Hindi (automatic)</option></select>
+      </label>
+      <div class="sub" id="voice-last" style="margin-top:8px">Say “Nyxie”, “Nyx”, or “Nixie” to start a voice conversation.</div>
+      <div class="sub">Nyxie sends the command after about 2.5 seconds of quiet. The listening dots clear when she starts processing.</div>
+      <button class="sm" onclick="requestMicrophoneAccess()">Request microphone access</button>
+      <button class="sm" onclick="openMicrophoneSettings()">Open Windows microphone settings</button>
+      <div class="sub">Nyxie keeps one base voice and changes her delivery for happy, curious, supportive, alert, and focused moments. Install the compact voice models with <code>tools\\install-voice-models.ps1</code>.</div></div>
+    <div class="card c12"><h2>Saved replies and tool phrases</h2>
+      <div class="sub">Reuse standalone answers for up to seven days. Nyxie also remembers task phrasing for file searches and app launches, then runs the tool with your new target.</div>
+      <div class="tog" style="margin-top:10px"><span>Reuse saved answers and tool phrases</span><div class="switch" data-pref="cache_replies"></div></div>
+      <div class="row" style="margin-top:10px"><span class="sub grow" id="reply-cache-count">0 answers · 0 tool phrases</span><button class="sm" id="clear-reply-cache" disabled>Clear saved replies and phrases</button></div>
+    </div>
+    <div class="card c12"><h2>Learned app names</h2>
+      <p class="sub">After asking Nyxie to open an app, say “I meant” and its Start Menu name to teach her the correction.</p>
+      <div id="app-name-corrections" class="list"></div>
+    </div>
+    <div class="card c12"><h2>Windows notifications <span class="pill" id="notif-access">checking…</span></h2>
+      <div class="sub">Nyxie can relay Windows app toast notifications after you grant Windows permission. Captured text stays in Nyxie's local inbox. Windows may show a toast briefly before Nyxie can copy and remove its Action Center entry.</div>
+      <div class="row" style="margin-top:14px;flex-wrap:wrap"><button class="pri" onclick="requestNotifications()">Enable notification relay</button><button onclick="toggleNotifications()">Open Nyxie's inbox</button></div>
+      <div class="tog" style="margin-top:10px"><span>Save alerts quietly while coding</span><div class="switch" data-pref="quiet_while_coding"></div></div>
+      <div class="sub" id="notif-summary" style="margin-top:10px"></div><div id="notif-list" class="list" style="margin-top:12px;display:none"></div></div>
+    <div class="card c12"><h2>Routines</h2>
+      <p class="sub">Say “teach routine coding: open File Explorer then open Calculator.” Review the steps, then say “save routine.”</p>
+      <div id="nyxie-routines" class="list"></div>
+    </div>
+    <div class="card c12"><h2>Online lookup</h2>
+      <p class="sub">Say “look up lunar eclipses online” for a Wikipedia result, or “search the web for lunar eclipses” to open the browser.</p>
+      <button class="sm hidden" id="nyxie-source">Open last source</button>
+    </div>
+    <div class="card c12"><h2>WhatsApp contacts</h2>
+      <p class="sub">Save a name you’ll say aloud and its international number. Ask Nyxie to open WhatsApp and text that name. She opens the draft for you to review and send.</p>
+      <form id="wa-form" class="row" style="flex-wrap:wrap">
+        <input id="wa-alias" aria-label="Contact name" placeholder="Contact name" required maxlength="60">
+        <input id="wa-number" aria-label="International phone number" placeholder="+91 …" type="tel" required maxlength="25">
+        <button type="submit">Save contact</button>
+      </form>
+      <div id="wa-contacts" class="list" style="margin-top:10px"></div>
+    </div>
   </div>
 </section>
 
@@ -350,56 +397,182 @@ html.native ::-webkit-scrollbar-track{background:#000}
 <div class="toast" id="toast"></div>
 <script>
 const $=s=>document.querySelector(s);let S=null;
-const PERS={prime:"Prime",allmight:"All Might",modi:"Modi",hype:"Hype",bro:"Bro",coach:"Coach",butler:"Butler",chill:"Chill",kawaii:"Kawaii"};
-const CATC={code:"#7fe6ff",video:"#ff5a46",social:"#ff69b4",chat:"#a99cff",music:"#6ef0a0",game:"#ffa520",browse:"#5aaeff",other:"#7f8d99"};
+const CATC={code:"#b5ff38",video:"#9fda39",social:"#d2ff82",chat:"#94b863",music:"#c3f36c",game:"#87995f",browse:"#a9c77c",other:"#65734e"};
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const dur=m=>m<60?m+"m":Math.floor(m/60)+"h "+String(m%60).padStart(2,"0")+"m";
 function toast(t){const e=$("#toast");e.textContent=t;e.classList.add("show");clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove("show"),1600)}
 async function api(m,u,b){const r=await fetch(u,{method:m,headers:{"Content-Type":"application/json"},body:b?JSON.stringify(b):undefined});const j=await r.json();if(j.ok===false){toast(j.err||"error");return}S=j;render();return j}
+$("#nyxie-reactions").onclick=async e=>{
+  const reaction=e.target.closest("[data-reaction]")?.dataset.reaction;
+  if(!reaction)return;
+  const result=await api2("/api/pet-reaction",{name:reaction});
+  if(!result.ok)toast(result.err||"Couldn't reach Nyxie");
+};
+$("#nyxie-activities").onclick=async e=>{
+  const scene=e.target.closest("[data-scene]")?.dataset.scene;
+  if(!scene)return;
+  const result=await api2("/api/pet-scene",{name:scene});
+  if(!result.ok)toast(result.err||"Couldn't reach Nyxie");
+};
+$("#nyxie-source").onclick=()=>ask("open source").then(result=>toast(result.reply));
+$("#nyxie-routines").onclick=async e=>{
+  const button=e.target.closest("[data-routine]");
+  if(!button||!S)return;
+  const item=Object.values(S.routines||{})[Number(button.dataset.routine)];
+  if(!item)return;
+  if(button.dataset.action==="run"){
+    button.disabled=true;
+    try { const result=await ask("run routine "+item.name); toast(result.reply.split("\n")[0]); }
+    finally { button.disabled=false; }
+  }else if(confirm("Forget this saved routine?")){
+    await api("POST","/api/routines/forget",{name:item.name});
+  }
+};
 function win(c){window.ipc&&window.ipc.postMessage(c)}
 document.addEventListener("mousedown",e=>{if(e.button===0&&e.target.closest("#tbar")&&!e.target.closest("button"))win("drag")});
 document.addEventListener("dblclick",e=>{if(e.target.closest("#tbar")&&!e.target.closest("button"))win("max")});
-async function timer(a,sec){try{const r=await fetch("/pet/api/timer",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:a,seconds:sec})});const j=await r.json();toast(j.ok?(a==="stop"?"timer stopped":a==="add"?"+1 min":a==="start"?"timer started":"timer "+a+"d"):(j.err||"pet offline"))}catch(e){toast("pet offline")}}
-async function fullscreen(){const el=$("#fullsw");const on=!el.classList.contains("on");try{const r=await fetch("/pet/api/settings",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({fullscreen:on})});const j=await r.json();if(j.ok===false)throw 0;el.classList.toggle("on",on);toast(on?"robot full screen":"bottom strip back")}catch(e){toast("pet offline")}}
-fetch("/pet/api/settings").then(r=>r.json()).then(j=>{if(j&&j.fullscreen)$("#fullsw").classList.add("on")}).catch(()=>{});
-async function sw(a){try{const r=await fetch("/pet/api/stopwatch",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:a})});const j=await r.json();toast(j.ok?("stopwatch: "+a):(j.err||"pet offline"))}catch(e){toast("pet offline")}}
-async function view(v){try{const r=await fetch("/pet/api/view",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({view:v})});const j=await r.json();toast(j.ok?("robot: "+j.view):"pet offline")}catch(e){toast("pet offline")}}
-async function pet(u,b){const r=await fetch("/pet"+u,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)});const j=await r.json();toast(j.ok===false?(j.err||"pet offline"):"sent")}
-function petSay(){const v=$("#psay").value.trim();if(v){pet("/api/say",{text:v,mood:"excited",ms:7000});$("#psay").value=""}}
+async function petSay(){const v=$("#psay").value.trim();if(!v)return;const j=await api2("/api/ai/say",{text:v});if(j.ok){$("#psay").value="";}else{toast(j.err||"Couldn't reach Nyxie");}}
+$("#desktop-scenes").onclick=async e=>{
+  const button=e.target.closest("[data-scene],[data-reaction]");
+  if(!button)return;
+  const {scene,reaction}=button.dataset;
+  try{const j=await api2(scene?"/api/pet-scene":"/api/pet-reaction",{name:scene||reaction});if(!j.ok)toast(j.err||"Couldn't reach Nyxie");}
+  catch{toast("Couldn't reach Nyxie");}
+};
+$("#notch-styles").onclick=async e=>{const button=e.target.closest("[data-style]");if(!button)return;const j=await api2("/api/notch-style",{style:button.dataset.style});if(!j.ok)toast(j.err||"Couldn't change the notch");else setTimeout(poll,200);};
+function previewCostume(value){const img=$("#costume-preview"),url=`/assets/costume/${encodeURIComponent(value)}.png`;if(img.getAttribute("src")!==url)img.src=url;}
+document.querySelectorAll("select[data-look]").forEach(select=>select.onchange=async()=>{
+  const key=select.dataset.look,value=select.value;
+  select.dataset.saving="true";
+  try{const result=await api2("/api/pet-look",{[key]:value});if(!result.ok)throw new Error(result.err);if(key==="costume")previewCostume(value);}
+  catch(error){toast(error.message||"Couldn't save appearance");}
+  finally{delete select.dataset.saving;setTimeout(poll,250);}
+});
 function quick(id="qadd"){const el=$("#"+id),v=el.value.trim();if(!v)return;api("POST","/api/tasks",{quick:v}).then(()=>{el.value="";toast("added")})}
 ["qadd","qadd2"].forEach(id=>$("#"+id).addEventListener("keydown",e=>{if(e.key==="Enter")quick(id)}));
 function done(id,d){api("POST","/api/tasks/"+id,{done:d})}
-function del(kind,id){api("DELETE",`/api/${kind}/${id}`)}
+function del(kind,id){if(!confirm(`Delete this ${kind.slice(0,-1)}? This can't be undone.`))return;api("DELETE",`/api/${kind}/${id}`)}
+function clearDone(){if(confirm("Remove all completed tasks? This can't be undone."))api("POST","/api/tasks-clear-done")}
 function tomorrow(id){const d=new Date(Date.now()+864e5);api("POST","/api/tasks/"+id,{due:d.toISOString().slice(0,10)})}
 function rk(){const k=$("#rkind").value;$("#rtime").style.display=k==="every"?"none":"";$("#revery").style.display=k==="every"?"":"none"}
 function addRem(){const t=$("#rtext").value.trim();if(!t)return;const k=$("#rkind").value;api("POST","/api/reminders",{text:t,kind:k,time:$("#rtime").value||null,every_min:+$("#revery").value}).then(j=>{if(j){$("#rtext").value="";toast("reminder set")}})}
 function addHabit(){const n=$("#hname").value.trim();if(!n)return;api("POST","/api/habits",{name:n,time:$("#htime").value||null}).then(()=>{$("#hname").value=""})}
 function focus(m){api("POST","/api/focus",{minutes:m}).then(()=>toast(m?`focus ${m} min`:"focus off"))}
 function pref(p){api("POST","/api/prefs",p).then(()=>toast("saved"))}
+$("#speech-language").onchange=async e=>{
+  const select=e.target;
+  select.disabled=true;
+  try { if(await api("POST","/api/prefs",{speech_language:select.value}))toast("Speech language saved"); }
+  catch { toast("Couldn't save the speech language"); }
+  finally { select.disabled=false; poll(); }
+};
+$("#clear-reply-cache").onclick=async()=>{
+  if(!confirm("Clear Nyxie's saved replies and learned tool phrases?"))return;
+  try {
+    const result=await api2("/api/reply-cache/clear",{confirm:true});
+    toast(result.ok?"Saved replies and tool phrases cleared":result.err||"Couldn't clear saved replies and tool phrases");
+    poll();
+  } catch { toast("Couldn't clear saved replies and tool phrases"); }
+};
+$("#wa-form").onsubmit=async e=>{
+  e.preventDefault();
+  const name=$("#wa-alias").value.trim().toLowerCase(),number=$("#wa-number").value.trim();
+  if(!S||!name||!number)return;
+  const contacts=S.prefs.whatsapp_contacts||{};
+  if(Object.hasOwn(contacts,name)&&!confirm("Replace the number for this contact?"))return;
+  if(await api("POST","/api/prefs",{whatsapp_contacts:{...contacts,[name]:number}})){
+    e.target.reset();
+    toast("Contact saved");
+  }
+};
+$("#wa-contacts").onclick=async e=>{
+  const index=e.target.closest("[data-wa-remove]")?.dataset.waRemove;
+  if(index===undefined||!S)return;
+  const contacts={...S.prefs.whatsapp_contacts}, name=Object.keys(contacts)[Number(index)];
+  if(name&&confirm("Remove this saved contact from Nyxie?")){
+    delete contacts[name];
+    await api("POST","/api/prefs",{whatsapp_contacts:contacts});
+  }
+};
+$("#app-name-corrections").onclick=async e=>{
+  const index=e.target.closest("[data-app-name-remove]")?.dataset.appNameRemove;
+  if(index===undefined||!S)return;
+  const corrections={...S.prefs.app_name_corrections};
+  const name=Object.keys(corrections)[Number(index)];
+  if(name&&confirm("Forget this app name correction?")){
+    delete corrections[name];
+    await api("POST","/api/prefs",{app_name_corrections:corrections});
+  }
+};
+function requestNotifications(){if(window.ipc)win("notifications");else toast("Notification permission needs the packaged Nyxie app");}
+function requestMicrophoneAccess(){if(window.ipc)win("request-microphone");else toast("Microphone permission needs the packaged Nyxie app");}
+function openMicrophoneSettings(){if(window.ipc)win("microphone-settings");else toast("Open Windows Settings → Privacy & security → Microphone");}
+let notificationsOpen=false;
+async function toggleNotifications(){notificationsOpen=!notificationsOpen;const box=$("#notif-list");if(!notificationsOpen){box.style.display="none";return}try{const j=await (await fetch("/api/notifications")).json();box.style.display="flex";box.innerHTML=j.notifications.length?j.notifications.map(n=>`<article class="item" style="align-items:flex-start"><div class="t"><b>${esc(n.source)} · ${esc(n.title)}</b><span>${new Date(n.at*1000).toLocaleString()}</span><p style="white-space:pre-wrap;line-height:1.45">${esc(n.body)}</p></div><button class="sm ghost" onclick="readNotification(${n.id})">Read</button><button class="sm ghost" onclick="dismissNotification(${n.id})">Dismiss</button></article>`).join(''):'<div class="empty">No captured notifications yet.</div>'}catch(e){toast("inbox unavailable")}}
+async function readNotification(id){await api("POST",`/api/notifications/${id}/read`);toggleNotifications();toggleNotifications()}
+async function dismissNotification(id){if(!confirm("Dismiss this notification from Nyxie's inbox?"))return;await fetch(`/api/notifications/${id}`,{method:"DELETE"});toggleNotifications();toggleNotifications()}
+async function confirmNotificationDismiss(confirm){await api("POST","/api/notifications/confirmation",{confirm});}
+let notificationRequest=null;
+$("#notification-close").onclick=()=>$("#notification-panel").close();
+async function showNotificationPanel(item){
+  notificationRequest=item.request;
+  const dialog=$("#notification-panel"),detail=$("#notification-detail"),openApp=$("#notification-open-app");
+  openApp.disabled=true;detail.textContent="Opening notification…";
+  if(!dialog.open)dialog.showModal();
+  try{
+    const result=await (await fetch(`/api/notifications/${item.id}`)).json();
+    if(notificationRequest!==item.request)return;
+    if(!result.ok)throw new Error("This notification is no longer in the inbox.");
+    const note=result.notification;
+    detail.innerHTML=`<div class="sub">${esc(note.source)} · ${new Date(note.at*1000).toLocaleString()}</div><h3>${esc(note.title)}</h3><p>${esc(note.body)}</p>`;
+    openApp.disabled=false;
+    openApp.onclick=async()=>{
+      openApp.disabled=true;
+      try{const launch=await api2(`/api/notifications/${note.id}/open-app`,{});if(!launch.ok)throw new Error(launch.err);dialog.close();}
+      catch(error){toast(error.message||"Couldn't open the app");}
+      finally{openApp.disabled=false;}
+    };
+  }catch(error){if(notificationRequest===item.request)detail.textContent=error.message||"Couldn't open the notification.";}
+  finally{api2("/api/notification-panel/seen",{request:item.request}).catch(()=>{});}
+}
 function addBlock(){const v=$("#newblock").value.trim().toLowerCase();if(!v)return;pref({focus_block:[...S.prefs.focus_block,v]});$("#newblock").value=""}
 document.querySelectorAll("nav a[data-p]").forEach(a=>a.onclick=()=>{if(a.dataset.p==="dialogues")dlgLoad();document.querySelectorAll("nav a").forEach(x=>x.classList.toggle("on",x===a));document.querySelectorAll(".page").forEach(p=>p.classList.toggle("on",p.id==="p-"+a.dataset.p))});
 document.querySelectorAll(".switch[data-pref]").forEach(s=>s.onclick=()=>pref({[s.dataset.pref]:!S.prefs[s.dataset.pref]}));
-Object.entries(PERS).forEach(([k,v])=>{const b=document.createElement("button");b.textContent=v;b.dataset.k=k;b.onclick=()=>pref({personality:k});$("#persona").appendChild(b)});
-["happy","excited","love","sus","sleepy","surprised","focus","angry","sad"].forEach(m=>{const b=document.createElement("button");b.textContent=m;b.onclick=()=>pet("/api/mood",{mood:m,ms:6000});$("#moods").appendChild(b)});
 function taskRow(t,opts={}){const meta=[dur(t.est_min)];if(t.due)meta.push(t.due===S.today?"today":"due "+t.due);
-return `<div class="item"><div class="check ${t.done?"on":""}" onclick="done(${t.id},${!t.done})"></div><div class="t"><b>${esc(t.title)}</b><span>${meta.join(" &middot; ")}</span></div>
+return `<div class="item"><div class="check ${t.done?"on":""}" onclick="done(${t.id},${!t.done})"></div><div class="t"><b>${esc(t.title)}</b><span>${meta.map(esc).join(" &middot; ")}</span></div>
 ${t.priority==2?'<span class="pill hi">important</span>':""}${t.hard?'<span class="pill hard">deep</span>':""}
 ${opts.tmrw?`<button class="sm ghost" onclick="tomorrow(${t.id})">&rarr; tomorrow</button>`:""}<span class="x" onclick="del('tasks',${t.id})">&#10005;</span></div>`}
 function remRow(r){const when=r.kind==="every"?`every ${r.every_min} min`:r.kind==="daily"?`daily ${r.time}`:`${r.date} ${r.time}`;
-return `<div class="item"><div class="t"><b>${esc(r.text)}</b><span>${when}</span></div><div class="switch ${r.enabled?"on":""}" onclick="api('POST','/api/reminders/${r.id}',{enabled:${!r.enabled}})"></div><span class="x" onclick="del('reminders',${r.id})">&#10005;</span></div>`}
-function habRow(h){return `<div class="item"><div class="check ${h.done_today?"on":""}" onclick="api('POST','/api/habits/${h.id}/check')"></div><div class="t"><b>${esc(h.name)}</b><span>${h.time?"nudge at "+h.time:"no nudge"}</span></div><span class="flame">${h.streak?"&#128293; "+h.streak:""}</span><span class="x" onclick="del('habits',${h.id})">&#10005;</span></div>`}
+return `<div class="item"><div class="t"><b>${esc(r.text)}</b><span>${esc(when)}</span></div><div class="switch ${r.enabled?"on":""}" onclick="api('POST','/api/reminders/${r.id}',{enabled:${!r.enabled}})"></div><span class="x" onclick="del('reminders',${r.id})">&#10005;</span></div>`}
+function habRow(h){return `<div class="item"><div class="check ${h.done_today?"on":""}" onclick="api('POST','/api/habits/${h.id}/check')"></div><div class="t"><b>${esc(h.name)}</b><span>${h.time?"nudge at "+esc(h.time):"no nudge"}</span></div><span class="flame">${h.streak?"&#128293; "+h.streak:""}</span><span class="x" onclick="del('habits',${h.id})">&#10005;</span></div>`}
 function render(){if(!S)return;const p=S.plan,L=S.live,P=S.prefs;
+if(!$("#speech-language").disabled)$("#speech-language").value=P.speech_language||"mixed";
+$("#reply-cache-count").textContent=`${L.cached_replies||0} answers · ${L.learned_tool_phrases||0} tool phrases`;
+$("#clear-reply-cache").disabled=!(L.cached_replies||L.learned_tool_phrases);
+$("#nyxie-source").classList.toggle("hidden",!L.web_source);
+$("#nyxie-source").textContent=L.web_source?`Open source · ${L.web_source.title}`:"Open last source";
+$("#nyxie-routines").innerHTML=Object.values(S.routines||{}).map((item,i)=>`<div class="item"><div class="t"><b>${esc(item.name)}</b><span>${item.steps.length} step${item.steps.length===1?"":"s"}</span></div><button class="sm" data-routine="${i}" data-action="run">Run</button><button class="sm ghost" data-routine="${i}" data-action="forget">Forget</button></div>`).join("")||'<div class="sub">No routines saved yet.</div>';
+const appCorrections=Object.entries(P.app_name_corrections||{});
+$("#app-name-corrections").innerHTML=appCorrections.map(([name,app],i)=>`<div class="item"><span class="grow">${esc(name)} → ${esc(app)}</span><button class="sm ghost" data-app-name-remove="${i}">Forget</button></div>`).join("")||'<div class="sub">No app names learned yet.</div>';
+$("#wa-contacts").innerHTML=Object.keys(P.whatsapp_contacts||{}).map((name,index)=>`<div class="item"><span class="grow">${esc(name)}</span><button class="sm ghost" data-wa-remove="${index}">Remove</button></div>`).join("");
+const na=L.notification_access||"not_requested";$("#notif-access").textContent=({allowed:"connected",denied:"permission denied",not_requested:"permission needed",unavailable:"unavailable"})[na]||na;$("#notif-summary").textContent=`${L.unread_notifications||0} unread · ${L.notification_count||0} saved locally`;
+const vs=L.voice_status||"off";$("#voice-status").textContent=({off:"off",models_missing:"models needed",starting:"starting",requesting_mic:"requesting mic access",wake_listening:"listening for Nyxie, Nyx, or Nixie",listening:"listening",followup:"ready for follow-up",thinking:"thinking locally",speaking:"speaking",mic_unavailable:"allow microphone in Windows",speech_model_error:"speech model error"})[vs]||vs;$("#voice-last").textContent=vs==="listening"&&L.voice_partial?`Hearing: ${L.voice_partial}`:L.voice_last_input?`Last heard: ${L.voice_last_input}`:(vs==="off"?"Voice chat is off.":vs==="mic_unavailable"?"Allow Nyxie under Windows Settings → Privacy & security → Microphone, then restart her.":"Audio stays on this PC. Say “stop listening” or turn the switch off anytime.");
+const approval=L.approval,$bar=$("#approval-bar");$bar.classList.toggle("hidden",!approval);if(approval)$("#approval-copy").textContent=`${approval.summary} · ${approval.app} — ${approval.window}`;
+$("#notification-dismiss-bar").classList.toggle("hidden",!L.notification_dismiss_pending);
 const h=S.hour,greet=h<5?"Up late":h<12?"Good morning":h<17?"Good afternoon":"Good evening";
 $("#hello").textContent=`${greet}, ${P.name}`;$("#datel").textContent=new Date().toLocaleDateString(undefined,{weekday:"long",day:"numeric",month:"long"});
 const pills=[];if(L.label)pills.push(`<span class="pill">${esc(L.label)} &middot; ${L.minutes}m</span>`);if(L.playing)pills.push(`<span class="pill">&#9835; ${esc(L.track)}</span>`);if(L.focus_left_s>0)pills.push(`<span class="pill hard">focus ${Math.ceil(L.focus_left_s/60)}m</span>`);
 $("#livepills").innerHTML=pills.join("");
-$("#petdot").classList.toggle("on",L.pet_online);$("#petst").textContent=L.pet_online?"pet online":"pet offline";
+$("#petdot").classList.add("on");$("#petst").textContent="Nyxie running";
+document.querySelectorAll("#notch-styles [data-style]").forEach(button=>button.setAttribute("aria-pressed",String(button.dataset.style===(L.notch_style||"classic"))));
+document.querySelectorAll("select[data-look]").forEach(select=>{const value=L.pet_look?.[select.dataset.look];if(value&&!select.dataset.saving){select.value=value;if(select.dataset.look==="costume")previewCostume(value);}});
+if(L.notification_panel&&notificationRequest!==L.notification_panel.request&&(window.ipc||new URLSearchParams(location.search).has("notification_panel")))showNotificationPanel(L.notification_panel);
 $("#window").textContent=p.window_min<p.free_min?`${dur(p.window_min)} until ${p.next_event?p.next_event[0]:""}`:"";
 $("#nowbox").innerHTML=p.now?`<div class="title">${esc(p.now.title)}</div><div class="tip">${esc(p.tip)}</div>
 <div class="row"><button class="pri" onclick="done(${p.now.id},true)">Done</button><button onclick="focus(${Math.min(p.now.est_min,90)})">Focus ${dur(Math.min(p.now.est_min,90))}</button><button class="ghost" onclick="tomorrow(${p.now.id})">Not today</button></div>`
 :`<div class="title" style="color:var(--dim)">Nothing planned</div><div class="tip">${esc(p.tip)}</div>`;
 $("#freebig").textContent=dur(p.free_min);
-$("#nextev").innerHTML=p.next_event?`Next: <b style="color:var(--txt)">${esc(p.next_event[1])}</b> at ${p.next_event[0]}`:"No timed reminders left today";
+$("#nextev").innerHTML=p.next_event?`Next: <b style="color:var(--txt)">${esc(p.next_event[1])}</b> at ${esc(p.next_event[0])}`:"No timed reminders left today";
 $("#besthrs").textContent=p.best_hours.length?`Your best focus hours: ${p.best_hours.map(x=>x+":00").join(", ")}`:"Best focus hours appear after a few days of use.";
 $("#todayl").innerHTML=p.today.map(t=>taskRow(t)).join("")||'<div class="empty">Nothing else - nice.</div>';
 $("#laterl").innerHTML=p.later.map(t=>taskRow(t,{tmrw:!t.due||t.due<=S.today})).join("")||'<div class="empty">Everything fits today.</div>';
@@ -410,55 +583,21 @@ $("#reml2").innerHTML=S.reminders.filter(r=>r.enabled).slice(0,5).map(remRow).jo
 $("#habl").innerHTML=S.habits.map(habRow).join("")||'<div class="empty">No habits yet.</div>';
 $("#habl2").innerHTML=S.habits.map(habRow).join("")||'<div class="empty">No habits yet.</div>';
 $("#focusleft").textContent=L.focus_left_s>0?`${String(Math.floor(L.focus_left_s/60)).padStart(2,"0")}:${String(L.focus_left_s%60).padStart(2,"0")}`:"off";
-$("#blocks").innerHTML=P.focus_block.map(b=>`<span class="chip" title="remove" onclick="pref({focus_block:S.prefs.focus_block.filter(x=>x!=='${esc(b)}')})">${esc(b)} &#10005;</span>`).join("");
+$("#blocks").innerHTML=P.focus_block.map((b,i)=>`<span class="chip" title="remove" onclick="pref({focus_block:S.prefs.focus_block.filter((_,n)=>n!==${i})})">${esc(b)} &#10005;</span>`).join("");
 const pc=S.stats.per_cat||{},tot=Math.max(1,...Object.values(pc));
 $("#catbars").innerHTML=Object.entries(pc).sort((a,b)=>b[1]-a[1]).map(([c,s])=>`<div class="bar"><span>${c}</span><div class="tr"><i style="width:${s/tot*100}%;background:${CATC[c]||"#7f8d99"}"></i></div><span class="sub">${dur(Math.round(s/60))}</span></div>`).join("")||'<div class="empty">Tracking starts now.</div>';
 const hb=S.stats.code_by_hour||[],hm=Math.max(1,...hb);$("#hours").innerHTML=hb.map((v,i)=>`<i class="${p.best_hours.includes(i)?"best":""}" title="${i}:00 - ${Math.round(v/60)}m" style="height:${v/hm*100}%"></i>`).join("");
 $("#hourhint").textContent="00:00 → 23:00 · gold = your best hours";$("#donecount").textContent=S.stats.tasks_done||0;
-$("#petinfo").textContent=L.pet_online?"connected":"offline - is the hotspot on?";
 document.querySelectorAll(".switch[data-pref]").forEach(s=>s.classList.toggle("on",!!P[s.dataset.pref]));
-document.querySelectorAll("#persona button").forEach(b=>b.classList.toggle("on",b.dataset.k===P.personality));
 if(document.activeElement!==$("#sname"))$("#sname").value=P.name;$("#sstart").value=P.day_start;$("#send").value=P.day_end}
-fetch("/pet/api/settings").then(r=>r.json()).catch(()=>null);
-$("#petlink").href="#";$("#petlink").onclick=async e=>{e.preventDefault();try{const j=await (await fetch("/api/pet-url")).json();window.open(j.url+"/","_blank")}catch(_){toast("pet offline")}};
 async function poll(){try{S=await (await fetch("/api/state")).json();render()}catch(e){}}poll();setInterval(poll,2000);
 
-// ---- Ask Bell ----
+// ---- Ask Nyxie ----
 let CHAT=[];let aiReady=false;
-const EYECOLS=[["ice","#7fe6ff"],["mint","#7fffbe"],["sunset","#ff9559"],["sakura","#ffa3d6"],["matrix","#55ff7b"],["mono","#ffffff"]];
-const ANIMS=["rainbow","starry","glitch","cry","laugh","wink","nod","shake","dizzy","shy","pop","eyeroll","yawn","lookaround","curious","wiggle","peek"];
-function faceUi(){const P=S&&S.prefs;if(!P)return;
- // New persona = fresh chat, so the old character's lines don't leak into the new one.
- if(window._lastP!==P.personality){if(window._lastP!==undefined){CHAT.length=0}window._lastP=P.personality}document.querySelectorAll("#facestyle button").forEach(b=>b.classList.toggle("on",b.dataset.f===(P.face_style||"character")))}
-async function faceStyle(f){await api("POST","/api/prefs",{face_style:f});faceUi();toast({classic:"vanilla eyes",themed:"themed eyes",character:"character face"}[f])}
-async function eyeCol(t){try{const r=await fetch("/pet/api/settings",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({theme:t})});const j=await r.json();toast(j.ok===false?"pet offline":"eyes: "+t)}catch(e){toast("pet offline")}}
-async function petAnim(n){try{const r=await fetch("/pet/api/anim",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:n})});const j=await r.json();toast(j.ok===false?(j.err||"pet offline"):n)}catch(e){toast("pet offline")}}
-setTimeout(()=>{const E=$("#eyecols");if(E)E.innerHTML=EYECOLS.map(([t,c])=>`<button class="sm ghost" onclick="eyeCol('${t}')"><span style="display:inline-block;width:12px;height:12px;border-radius:50%;background:${c};margin-right:6px;vertical-align:-1px"></span>${t}</button>`).join("");const A=$("#anims");if(A)A.innerHTML=ANIMS.map(n=>`<button class="sm ghost" onclick="petAnim('${n}')">${n}</button>`).join("");faceUi()},400);
-setInterval(faceUi,2000);
-let MEDIA={items:[],playing:null};
-function mediaRender(){const L=$("#mlist");if(!L)return;L.innerHTML=MEDIA.items.length?MEDIA.items.map(m=>{const on=MEDIA.playing===m.id;const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));return `<div class="item"><div class="grow"><b>${esc(m.name)}</b><div class="hint" style="margin:0">${m.kind} · ${m.frames} frame${m.frames===1?"":"s"}${on?" · <b>on the robot</b>":""}</div></div><button class="sm ${on?"ghost":"pri"}" onclick="${on?"mediaStop()":`mediaPlay('${m.id}')`}">${on?"Stop":"Show"}</button><button class="sm ghost" title="Turn 90° clockwise" onclick="mediaRot('${m.id}')">Rotate ${m.rot?`(${m.rot}°)`:""}</button><button class="sm ${m.neg?"pri":"ghost"}" title="Colour negative" onclick="mediaInv('${m.id}')">Invert</button><button class="sm ${m.crop?"pri":"ghost"}" onclick="cropOpen('${m.id}')">Crop</button><button class="sm ghost" onclick="mediaDel('${m.id}')">Delete</button></div>`}).join(""):'<div class="hint">Nothing uploaded yet.</div>'}
-async function mediaLoad(){try{MEDIA=await (await fetch("/api/media")).json();mediaRender()}catch(e){}}
-async function mediaUpload(f){if(!f)return;$("#mstat").textContent="Converting "+f.name+"...";try{const r=await fetch("/api/media/upload?name="+encodeURIComponent(f.name),{method:"POST",body:f});const j=await r.json();if(j.ok===false){$("#mstat").textContent="Couldn't use that: "+j.err;return}MEDIA=j;mediaRender();$("#mstat").textContent="On the robot now";toast("showing on the robot")}catch(e){$("#mstat").textContent="Upload failed"}$("#mfile").value=""}
-async function mediaPlay(id){MEDIA=await api2("/api/media/play",{id});mediaRender();toast("showing on the robot")}
-async function mediaInv(id){toast("inverting...");const j=await api2("/api/media/invert",{id});if(j.ok===false){toast(j.err||"couldn't invert");return}MEDIA=j;mediaRender();toast("done")}
-// Crop: box in fractions of the (rotated) picture; 4:3 lock = the robot's screen shape.
-let CROP={id:null,box:null,drag:null};
-function cropOpen(id){const m=MEDIA.items.find(x=>x.id===id);CROP={id,box:m&&m.crop?m.crop.slice():null,drag:null};const img=$("#cropimg");img.onload=()=>cropDraw();img.src="/api/media/preview/"+encodeURIComponent(id)+"?r="+(m?m.rot||0:0)+"&t="+Date.now();$("#cropdlg").style.display="flex"}
-function cropClose(){$("#cropdlg").style.display="none"}
-function cropDraw(){const b=$("#cropbox"),img=$("#cropimg");if(!CROP.box){b.style.display="none";return}const [x,y,w,h]=CROP.box;b.style.display="block";b.style.left=x*img.clientWidth+"px";b.style.top=y*img.clientHeight+"px";b.style.width=w*img.clientWidth+"px";b.style.height=h*img.clientHeight+"px"}
-function cropPt(e){const r=$("#cropimg").getBoundingClientRect();return [Math.min(1,Math.max(0,(e.clientX-r.left)/r.width)),Math.min(1,Math.max(0,(e.clientY-r.top)/r.height))]}
-$("#cropwrap").addEventListener("mousedown",e=>{CROP.drag=cropPt(e);e.preventDefault()});
-window.addEventListener("mousemove",e=>{if(!CROP.drag)return;const [ax,ay]=CROP.drag;let [bx,by]=cropPt(e);const img=$("#cropimg");if($("#crop43").checked){const ar=img.clientWidth/img.clientHeight;let w=Math.abs(bx-ax),h=Math.abs(by-ay);if(w*ar/ (4/3)>h){h=w*ar*3/4}else{w=h*(4/3)/ar}bx=ax+Math.sign(bx-ax||1)*w;by=ay+Math.sign(by-ay||1)*h;bx=Math.min(1,Math.max(0,bx));by=Math.min(1,Math.max(0,by))}CROP.box=[Math.min(ax,bx),Math.min(ay,by),Math.abs(bx-ax),Math.abs(by-ay)];cropDraw()});
-window.addEventListener("mouseup",()=>{if(CROP.drag&&CROP.box&&(CROP.box[2]<0.02||CROP.box[3]<0.02))CROP.box=null;CROP.drag=null;cropDraw()});
-async function cropApply(box){if(!CROP.id)return;toast("cropping...");const j=await api2("/api/media/crop",{id:CROP.id,crop:box});if(j.ok===false){toast(j.err||"couldn't crop");return}MEDIA=j;mediaRender();cropClose();toast(box?"cropped":"crop reset")}
-async function mediaRot(id){toast("rotating...");const j=await api2("/api/media/rotate",{id});if(j.ok===false){toast(j.err||"couldn't rotate");return}MEDIA=j;mediaRender();toast("rotated")}
-async function mediaStop(){MEDIA=await api2("/api/media/stop");mediaRender();toast("back to the face")}
-async function mediaDel(id){const r=await fetch("/api/media/"+encodeURIComponent(id),{method:"DELETE"});MEDIA=await r.json();mediaRender()}
-setTimeout(mediaLoad,300);
-const DLG_NAME={modi:"Modi",prime:"Prime",allmight:"All Might"};
-async function dlgLoad(){try{const j=await (await fetch("/api/ai/dialogues")).json();$("#dlgsub").textContent=(DLG_NAME[j.persona]||"Bell")+"'s signature lines · or say \"dialogue 3\" / right-click the notch";$("#dlglist").innerHTML=j.titles.map((t,i)=>`<button onclick="dlgSay(${i+1})"><b>${i+1}. ${esc(t)}</b><span>tap to say it</span></button>`).join("")}catch(e){}}
-async function dlgSay(n){try{const j=await api2("/api/ai/dialogue",{n});toast(j.ok?j.line:(j.err||"couldn't say it"))}catch(e){toast("Bell is offline")}}
+async function dlgLoad(){try{const j=await (await fetch("/api/ai/dialogues")).json();$("#dlgsub").textContent="Nyxie's little typed quips · or ask her for one in chat";$("#dlglist").innerHTML=j.titles.map((t,i)=>`<button onclick="dlgSay(${i+1})"><b>${i+1}. ${esc(t)}</b><span>show in Nyxie's bubble</span></button>`).join("")}catch(e){}}
+async function dlgSay(n){try{const j=await api2("/api/ai/dialogue",{n});toast(j.ok?"Nyxie typed a quip :3":(j.err||"couldn't show it"))}catch(e){toast("Nyxie is offline")}}
 async function api2(u,b){const r=await fetch(u,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b||{})});return r.json()}
+async function resolveApproval(confirm){const j=await api2("/api/ai/confirmation",{confirm});if(j.ok){toast(confirm?"Confirmed":"Cancelled")}else{toast(j.err||"Couldn't resolve approval")}poll()}
 function aiFace(t){$("#aiface").classList.toggle("think",t)}
 async function aiStatus(){try{const j=await (await fetch("/api/ai/status")).json();aiReady=j.ready;$("#aistat").textContent=j.ready?("brain: "+j.model+" (local)"):("brain offline: "+j.why)}catch(e){$("#aistat").textContent="brain offline"}}
 aiStatus();setInterval(aiStatus,30000);
@@ -484,16 +623,16 @@ $("#palin").addEventListener("keydown",async e=>{if(e.key!=="Enter")return;const
 
 // ---- bulk tasks ----
 async function bulkAdd(){const t=$("#bulk").value.trim();if(!t)return toast("paste something first");const b=$("#bulkbtn");b.disabled=true;b.textContent="Reading...";
- $("#bulkst").textContent=aiReady?"Bell is reading your list...":"Brain offline: one task per line.";
- try{const j=await api2("/api/ai/bulk",{text:t});$("#bulk").value="";$("#bulkst").textContent="Added "+j.added.length+" task"+(j.added.length===1?"":"s")+(j.ai?" (sorted by Bell)":"")+": "+j.added.join(", ");poll()}
+ $("#bulkst").textContent=aiReady?"Nyxie is reading your list...":"Brain offline: one task per line.";
+ try{const j=await api2("/api/ai/bulk",{text:t});$("#bulk").value="";$("#bulkst").textContent="Added "+j.added.length+" task"+(j.added.length===1?"":"s")+(j.ai?" (sorted by Nyxie)":"")+": "+j.added.join(", ");poll()}
  catch(e){toast("failed")}b.disabled=false;b.textContent="Turn into tasks"}
 
 // ---- plan my day ----
-async function planDay(){const b=$("#planbtn");b.disabled=true;b.textContent="Planning...";$("#planhint").textContent="Bell is thinking...";
+async function planDay(){const b=$("#planbtn");b.disabled=true;b.textContent="Planning...";$("#planhint").textContent="Nyxie is thinking...";
  const j=await api2("/api/ai/plan");b.disabled=false;b.textContent="Re-plan";
  if(!j.ok){$("#planhint").textContent="Brain offline: "+j.err;return}$("#planhint").textContent="";$("#planout").textContent=j.plan;
- try{localStorage.setItem("bellplan",JSON.stringify({d:S.today,p:j.plan}))}catch(e){}}
-try{const sp=JSON.parse(localStorage.getItem("bellplan")||"null");if(sp)setTimeout(()=>{if(S&&sp.d===S.today){$("#planout").textContent=sp.p;$("#planhint").textContent="";$("#planbtn").textContent="Re-plan"}},800)}catch(e){}
+ try{localStorage.setItem("nyxieplan",JSON.stringify({d:S.today,p:j.plan}))}catch(e){}}
+try{const sp=JSON.parse(localStorage.getItem("nyxieplan")||"null");if(sp)setTimeout(()=>{if(S&&sp.d===S.today){$("#planout").textContent=sp.p;$("#planhint").textContent="";$("#planbtn").textContent="Re-plan"}},800)}catch(e){}
 
 // ---- notes ----
 async function addNote(){const t=$("#notein").value.trim();if(!t)return;await api("POST","/api/notes",{text:t});$("#notein").value="";toast("saved")}
@@ -501,38 +640,5 @@ $("#notein").addEventListener("keydown",e=>{if(e.key==="Enter"&&(e.ctrlKey||e.me
 function ago(u){const s=Date.now()/1000-u;return s<60?"just now":s<3600?Math.floor(s/60)+"m ago":s<86400?Math.floor(s/3600)+"h ago":Math.floor(s/86400)+"d ago"}
 function renderNotes(){if(!S||!S.notes)return;const n=[...S.notes].sort((a,b)=>(b.pinned-a.pinned)||(b.at-a.at));
  $("#notel").innerHTML=n.length?n.map(x=>`<div class="note ${x.pinned?"pin":""}">${esc(x.text)}<div class="nm"><span>${x.pinned?"pinned &middot; ":""}${ago(x.at)}</span><div><span onclick="api('POST','/api/notes/${x.id}/pin')">${x.pinned?"unpin":"pin"}</span><span onclick="api('POST','/api/notes/${x.id}/task')">&rarr; task</span><span onclick="del('notes',${x.id})">&#10005;</span></div></div></div>`).join(""):'<div class="empty">No notes yet.</div>'}
-// ---- voice: mic -> whisper (local) -> Bell -> Piper voice ----
-let REC=null;
-function wavEncode(chunks,rate){let n=0;chunks.forEach(c=>n+=c.length);const b=new ArrayBuffer(44+n*2),v=new DataView(b);
- const w=(o,s)=>{for(let i=0;i<s.length;i++)v.setUint8(o+i,s.charCodeAt(i))};
- w(0,"RIFF");v.setUint32(4,36+n*2,true);w(8,"WAVE");w(12,"fmt ");v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);
- v.setUint32(24,rate,true);v.setUint32(28,rate*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);w(36,"data");v.setUint32(40,n*2,true);
- let o=44;chunks.forEach(c=>{for(let i=0;i<c.length;i++){const x=Math.max(-1,Math.min(1,c[i]));v.setInt16(o,x<0?x*0x8000:x*0x7fff,true);o+=2}});return b}
-async function micStart(){if(REC)return;
- let stream;try{stream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true}})}catch(e){toast("mic blocked");return}
- const ctx=new AudioContext({sampleRate:16000});const src=ctx.createMediaStreamSource(stream);const proc=ctx.createScriptProcessor(4096,1,1);
- const chunks=[];let spoke=false,quietSince=performance.now(),t0=performance.now();
- proc.onaudioprocess=e=>{const d=new Float32Array(e.inputBuffer.getChannelData(0));chunks.push(d);
-  let rms=0;for(const x of d)rms+=x*x;rms=Math.sqrt(rms/d.length);$("#level i").style.width=Math.min(100,rms*900)+"%";
-  const now=performance.now();if(rms>0.02){spoke=true;quietSince=now}
-  if((spoke&&now-quietSince>1300)||now-t0>15000||(!spoke&&now-t0>7000))micStop()};
- src.connect(proc);proc.connect(ctx.destination);REC={stream,ctx,proc,chunks};
- $("#micbtn").classList.add("rec");$("#level").classList.add("on");$("#askin").placeholder="Listening...";
- fetch("/pet/api/anim",{method:"POST",headers:{"Content-Type":"application/json"},body:'{"name":"curious"}'}).catch(()=>{})}
-async function micStop(){if(!REC)return;const r=REC;REC=null;r.proc.disconnect();r.stream.getTracks().forEach(t=>t.stop());const rate=r.ctx.sampleRate;r.ctx.close();
- $("#micbtn").classList.remove("rec");$("#micbtn").classList.add("busy");$("#level").classList.remove("on");$("#askin").placeholder="Transcribing...";
- try{const res=await fetch("/api/ai/stt",{method:"POST",body:wavEncode(r.chunks,rate)});const j=await res.json();
-  $("#micbtn").classList.remove("busy");$("#askin").placeholder="Talk to Bell... (Enter to send, Shift+Enter for new line)";
-  if(!j.ok){toast(j.err||"couldn't hear you");return}const t=(j.text||"").trim();if(t.length<2){toast("didn't catch that");return}
-  askSend(t,true)}catch(e){$("#micbtn").classList.remove("busy");toast("speech failed")}}
-function micToggle(){REC?micStop():micStart()}
-// askSend(text, spoken): spoken -> Bell answers out loud
-const _askSend=askSend;askSend=async function(t,spoken){if(!spoken)return _askSend(t);
- const text=t.trim();$("#sugg").style.display="none";bubble("user",text);const typ=bubble("bot","");typ.classList.add("typing");typ.innerHTML="<i></i><i></i><i></i>";
- CHAT.push({role:"user",content:text});aiFace(true);let j;
- try{j=await api2("/api/ai/chat",{messages:CHAT,speak:true});}catch(e){j={ok:false,err:"unreachable"}}aiFace(false);typ.remove();
- if(!j.ok){bubble("bot","My brain's offline: "+j.err);return}CHAT.push({role:"assistant",content:j.reply});bubble("bot",j.reply,j.did);poll()};
-if(new URLSearchParams(location.search).has("listen"))setTimeout(()=>{document.querySelector('nav a[data-p="ask"]').click();micStart()},700);
-
 const _render=render;render=function(){_render();renderNotes()};
 </script></body></html>

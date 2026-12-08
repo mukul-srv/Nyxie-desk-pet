@@ -41,14 +41,22 @@ impl Lyrics {
                 }
             }
         });
-        Self { tx: req_tx, rx: res_rx, cache: HashMap::new(), pending: None }
+        Self {
+            tx: req_tx,
+            rx: res_rx,
+            cache: HashMap::new(),
+            pending: None,
+        }
     }
 
     /// Lyrics for a track if known; kicks off a fetch the first time it's seen.
     pub fn get(&mut self, req: Request) -> Option<&Lines> {
         while let Ok((key, lines)) = self.rx.try_recv() {
             if lines.is_some() {
-                crate::log(&format!("lyrics found for {}", key.replace('\u{1f}', " - ")));
+                crate::log(&format!(
+                    "lyrics found for {}",
+                    key.replace('\u{1f}', " - ")
+                ));
             }
             self.cache.insert(key.clone(), lines);
             if self.pending.as_deref() == Some(key.as_str()) {
@@ -74,12 +82,24 @@ pub fn at(lines: &Lines, pos_ms: u64) -> (String, String, u64) {
         Err(i) => Some(i - 1),
     };
     let Some(i) = idx else {
-        let first = lines.iter().find(|(_, s)| !s.is_empty()).map(|(_, s)| s.clone()).unwrap_or_default();
+        let first = lines
+            .iter()
+            .find(|(_, s)| !s.is_empty())
+            .map(|(_, s)| s.clone())
+            .unwrap_or_default();
         return (String::new(), first, 0);
     };
     let cur = lines[i].1.clone();
-    let next = lines[i + 1..].iter().find(|(_, s)| !s.is_empty()).map(|(_, s)| s.clone()).unwrap_or_default();
-    let line_ms = lines.get(i + 1).map(|(ms, _)| ms.saturating_sub(lines[i].0)).unwrap_or(4000).min(15_000);
+    let next = lines[i + 1..]
+        .iter()
+        .find(|(_, s)| !s.is_empty())
+        .map(|(_, s)| s.clone())
+        .unwrap_or_default();
+    let line_ms = lines
+        .get(i + 1)
+        .map(|(ms, _)| ms.saturating_sub(lines[i].0))
+        .unwrap_or(4000)
+        .min(15_000);
     (cur, next, line_ms)
 }
 
@@ -115,7 +135,8 @@ fn fetch(agent: &ureq::Agent, r: &Request) -> Option<Lines> {
             best = Some((diff, lines));
         }
     }
-    best.filter(|(diff, _)| *diff <= 5 || r.duration_s == 0).map(|(_, l)| l)
+    best.filter(|(diff, _)| *diff <= 5 || r.duration_s == 0)
+        .map(|(_, l)| l)
 }
 
 fn synced(v: &Value) -> Option<Lines> {

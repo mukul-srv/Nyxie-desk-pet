@@ -1,8 +1,8 @@
 [package]
-name = "bell"
-version = "0.4.0"
+name = "nyxie"
+version = "0.5.62"
 edition = "2021"
-description = "Bell: desktop pet overlay + companion for the ESP32 desk pet"
+description = "Nyxie: animated desktop pet and local task helper"
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
@@ -15,17 +15,30 @@ tiny-skia = "0.11"
 fontdue = "0.9"
 wry = "0.58.2"
 tao = "0.38.0"
-cpal = "0.18.2"
 rustybuzz = "0.20.1"
+sherpa-onnx = "2.0.3"
+cpal = "0.16.0"
+pdf-extract = "0.9"
 
 [dependencies.windows]
 version = "0.58"
 features = [
   "Foundation",
   "Foundation_Collections",
+  "Data_Xml_Dom",
+  "ApplicationModel",
   "Media_Control",
+  "Media_Capture",
   "Storage_Streams",
   "Win32_System_WinRT",
+  "Win32_System_Com",
+  "Win32_System_Ole",
+  "Win32_Foundation",
+  "Win32_UI_Accessibility",
+  "Win32_UI_Shell",
+  "Win32_UI_Shell_PropertiesSystem",
+  "UI_Notifications",
+  "UI_Notifications_Management",
 ]
 
 [dependencies.windows-sys]
@@ -41,8 +54,10 @@ features = [
   "Win32_System_LibraryLoader",
   "Win32_System_SystemInformation",
   "Win32_System_Threading",
+  "Win32_System_Registry",
   "Win32_UI_HiDpi",
   "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_UI_Shell",
   "Win32_UI_WindowsAndMessaging",
 ]
 

@@ -1,5 +1,5 @@
-//! Everyday data (tasks, reminders, habits, prefs, stats) persisted as JSON in
-//! %APPDATA%\deskpet\data.json.
+//! Nyxie's tasks, reminders, habits, prefs and stats live in
+//! %APPDATA%\nyxie\data.json.
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
@@ -61,63 +61,80 @@ pub struct Habit {
     pub nudged_on: Option<String>,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SpeechLanguage {
+    English,
+    Hindi,
+    #[default]
+    Mixed,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Prefs {
     pub name: String,
-    /// prime | allmight | modi | hype | bro | coach | butler | chill | kawaii
-    pub personality: String,
     pub sounds: bool,
-    pub voice: bool,
     pub focus_block: Vec<String>,
     pub auto_minimize: bool,
     pub day_start: String,
     pub day_end: String,
-    /// Kokoro voice id, e.g. am_onyx, bm_george
-    #[serde(default = "default_voice_name")]
-    pub voice_name: String,
-    /// "commanding" (deeper, hall) | "natural"
-    #[serde(default = "default_voice_style")]
-    pub voice_style: String,
-    /// Always-on "Hey Bell" wake word.
-    #[serde(default = "yes_pref")]
-    pub wake: bool,
-    /// "character" = full All Might / Prime / Modi face; "themed" = original eyes + their features
-    /// (hair, helmet, beard); "classic" = vanilla eyes.
-    #[serde(default = "default_face_style")]
-    pub face_style: String,
+    #[serde(default)]
+    pub voice_enabled: bool,
+    #[serde(default)]
+    pub speech_language: SpeechLanguage,
+    #[serde(default = "spoken_replies_default")]
+    pub spoken_replies: bool,
+    #[serde(default = "reply_cache_default")]
+    pub cache_replies: bool,
+    /// Save notifications silently while a coding app is in the foreground.
+    #[serde(default)]
+    pub quiet_while_coding: bool,
+    #[serde(default = "playful_idle_default")]
+    pub playful_idle: bool,
+    /// User-entered display alias to international WhatsApp phone number.
+    #[serde(default)]
+    pub whatsapp_contacts: std::collections::BTreeMap<String, String>,
+    /// App-name corrections explicitly taught by the user.
+    #[serde(default)]
+    pub app_name_corrections: std::collections::BTreeMap<String, String>,
 }
 
-fn default_face_style() -> String {
-    "character".into()
+fn spoken_replies_default() -> bool {
+    true
 }
 
-fn default_voice_name() -> String {
-    "am_onyx".into()
-}
-fn default_voice_style() -> String {
-    "commanding".into()
-}
-fn yes_pref() -> bool {
+fn reply_cache_default() -> bool { true }
+
+fn playful_idle_default() -> bool {
     true
 }
 
 impl Default for Prefs {
     fn default() -> Self {
         Self {
-            name: "Arpit".into(),
-            personality: "hype".into(),
+            name: "Mukul".into(),
             sounds: true,
-            voice: false,
-            focus_block: ["instagram", "reddit", "twitter", "x.com", "netflix", "facebook"]
-                .map(String::from)
-                .to_vec(),
+            focus_block: [
+                "instagram",
+                "reddit",
+                "twitter",
+                "x.com",
+                "netflix",
+                "facebook",
+            ]
+            .map(String::from)
+            .to_vec(),
             auto_minimize: true,
             day_start: "08:00".into(),
             day_end: "23:30".into(),
-            voice_name: default_voice_name(),
-            voice_style: default_voice_style(),
-            wake: true,
-            face_style: default_face_style(),
+            voice_enabled: true,
+            speech_language: SpeechLanguage::default(),
+            spoken_replies: spoken_replies_default(),
+            cache_replies: reply_cache_default(),
+            quiet_while_coding: false,
+            playful_idle: playful_idle_default(),
+            whatsapp_contacts: Default::default(),
+            app_name_corrections: Default::default(),
         }
     }
 }
@@ -137,6 +154,8 @@ pub struct DayStats {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Store {
     #[serde(default)]
+    pub routines: BTreeMap<String, crate::routines::Routine>,
+    #[serde(default)]
     pub tasks: Vec<Task>,
     #[serde(default)]
     pub reminders: Vec<Reminder>,
@@ -151,6 +170,9 @@ pub struct Store {
     pub next_id: u64,
     #[serde(default)]
     pub notes: Vec<Note>,
+    /// Small local inbox so captured notifications survive a Nyxie restart.
+    #[serde(default)]
+    pub notifications: Vec<CapturedNotification>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -161,6 +183,21 @@ pub struct Note {
     pub at: u64,
     #[serde(default)]
     pub pinned: bool,
+}
+
+/// A notification copied into Nyxie's private local inbox before its Windows entry is removed.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct CapturedNotification {
+    pub id: u64,
+    pub source: String,
+    pub source_key: String,
+    pub title: String,
+    pub body: String,
+    pub at: u64,
+    pub platform_id: u32,
+    pub platform_time: i64,
+    #[serde(default)]
+    pub read: bool,
 }
 
 fn default_est() -> u32 {
@@ -174,35 +211,49 @@ fn yes() -> bool {
 }
 
 pub fn path() -> PathBuf {
-    let base = std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
-    base.join("deskpet").join("data.json")
+    let base = std::env::var_os("APPDATA")
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
+    base.join("nyxie").join("data.json")
 }
 
 impl Store {
     pub fn load() -> Self {
         let p = path();
-        match std::fs::read_to_string(&p) {
+        let store = match std::fs::read_to_string(&p) {
             Ok(s) => serde_json::from_str(&s).unwrap_or_else(|e| {
-                crate::log(&format!("data.json unreadable ({e}); keeping a backup and starting fresh"));
+                crate::log(&format!(
+                    "data.json unreadable ({e}); keeping a backup and starting fresh"
+                ));
                 let _ = std::fs::copy(&p, p.with_extension("json.broken"));
                 Store::default()
             }),
             Err(_) => Store::default(),
-        }
+        };
+        store
     }
 
     /// Atomic write (tmp file + rename) so a crash never corrupts data.
     pub fn save(&self) {
+        if let Err(e) = self.save_checked() {
+            crate::log(&format!("could not save Nyxie data: {e}"));
+        }
+    }
+
+    /// Atomic write with an error result for data that must be durable before an OS action.
+    pub fn save_checked(&self) -> std::io::Result<()> {
         let p = path();
         if let Some(dir) = p.parent() {
-            let _ = std::fs::create_dir_all(dir);
+            std::fs::create_dir_all(dir)?;
         }
         let tmp = p.with_extension("json.tmp");
-        if let Ok(s) = serde_json::to_string_pretty(self) {
-            if std::fs::write(&tmp, s).is_ok() {
-                let _ = std::fs::rename(&tmp, &p);
-            }
-        }
+        let s = serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;
+        // Flush before the rename, or a power cut can leave an empty data.json.
+        let mut file = std::fs::File::create(&tmp)?;
+        std::io::Write::write_all(&mut file, s.as_bytes())?;
+        file.sync_all()?;
+        drop(file);
+        std::fs::rename(&tmp, &p)
     }
 
     pub fn new_id(&mut self) -> u64 {
@@ -225,6 +276,11 @@ impl Store {
             if let Some(k) = first {
                 self.stats.remove(&k);
             }
+        }
+        self.notifications.sort_by_key(|n| n.id);
+        if self.notifications.len() > 500 {
+            let excess = self.notifications.len() - 500;
+            self.notifications.drain(..excess);
         }
     }
 
@@ -251,7 +307,11 @@ impl Habit {
 
     /// Consecutive days done, counting back from today (or yesterday if today isn't done yet).
     pub fn streak(&self, today: &str) -> u32 {
-        let mut d = if self.done_on(today) { today.to_string() } else { add_days(today, -1) };
+        let mut d = if self.done_on(today) {
+            today.to_string()
+        } else {
+            add_days(today, -1)
+        };
         let mut n = 0;
         while self.done_on(&d) {
             n += 1;
@@ -322,5 +382,11 @@ mod tests {
         };
         assert_eq!(h.streak("2026-11-26"), 2); // today not done yet: streak still alive
         assert_eq!(h.streak("2026-11-27"), 0);
+    }
+
+    #[test]
+    fn older_store_data_defaults_to_an_empty_notification_inbox() {
+        let store: Store = serde_json::from_str(r#"{"tasks":[],"reminders":[],"habits":[],"prefs":{"name":"Mukul","sounds":true,"focus_block":[],"auto_minimize":false,"day_start":"08:00","day_end":"23:30"},"stats":{},"next_id":0,"notes":[]}"#).unwrap();
+        assert!(store.notifications.is_empty());
     }
 }

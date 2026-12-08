@@ -33,7 +33,10 @@ pub struct Media {
 }
 
 fn now_filetime() -> i64 {
-    let mut ft = windows_sys::Win32::Foundation::FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
+    let mut ft = windows_sys::Win32::Foundation::FILETIME {
+        dwLowDateTime: 0,
+        dwHighDateTime: 0,
+    };
     unsafe { GetSystemTimePreciseAsFileTime(&mut ft) };
     ((ft.dwHighDateTime as i64) << 32) | ft.dwLowDateTime as i64
 }
@@ -50,7 +53,10 @@ impl Media {
     fn spotify_session(&self) -> Option<Session> {
         let sessions = self.mgr.GetSessions().ok()?;
         for s in sessions {
-            let id = s.SourceAppUserModelId().map(|h| h.to_string_lossy()).unwrap_or_default();
+            let id = s
+                .SourceAppUserModelId()
+                .map(|h| h.to_string_lossy())
+                .unwrap_or_default();
             if id.to_lowercase().contains("spotify") {
                 return Some(s);
             }
@@ -62,7 +68,10 @@ impl Media {
     pub fn track(&self) -> Option<Track> {
         let s = self.spotify_session()?;
         let props = s.TryGetMediaPropertiesAsync().ok()?.get().ok()?;
-        let title = props.Title().map(|h| h.to_string_lossy()).unwrap_or_default();
+        let title = props
+            .Title()
+            .map(|h| h.to_string_lossy())
+            .unwrap_or_default();
         if title.is_empty() {
             return None;
         }
@@ -93,8 +102,14 @@ impl Media {
         Some(Track {
             playing,
             title,
-            artist: props.Artist().map(|h| h.to_string_lossy()).unwrap_or_default(),
-            album: props.AlbumTitle().map(|h| h.to_string_lossy()).unwrap_or_default(),
+            artist: props
+                .Artist()
+                .map(|h| h.to_string_lossy())
+                .unwrap_or_default(),
+            album: props
+                .AlbumTitle()
+                .map(|h| h.to_string_lossy())
+                .unwrap_or_default(),
             position_ms: (pos / 10_000).max(0) as u64,
             duration_ms: (dur / 10_000).max(0) as u64,
         })
