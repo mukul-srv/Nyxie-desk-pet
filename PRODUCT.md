@@ -36,7 +36,6 @@ The planner and optional text chat are web surfaces rendered in an embedded WebV
 - App/window launching, browser actions, file search scope, notification retention, and the optional hardware display are implementation details that should remain configurable where practical.
 - Windows app-toast capture is implemented in the packaged app and permission is allowed on this laptop. Do Not Disturb is enabled for this Windows account with priority exceptions cleared, routing standard app toasts through Action Center for Nyxie to save and remove. System/security notices outside the toast listener are not redirected.
 - The selected Ollama model is a compact dense Qwen model. No fine-tuning has been performed; Unsloth/QLoRA needs user examples and a separate training run. Colibri streams experts from sparse MoE models and does not apply to the current dense Qwen model.
-- The full acceptance checklist, verification record, and remaining limits are in [PROJECT_SCOPE.md](PROJECT_SCOPE.md).
 
 ## Brand Commitments
 

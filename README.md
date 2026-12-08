@@ -4,7 +4,6 @@
 
 Nyxie is a Windows-first animated desktop pet and local task helper, built from the supplied black-and-neon-lime cat drawings. Her source-art eyes blink and track the pointer, the happy-pose mouth moves with replies, the idle tail sways, and activity props move with the skate and tea poses; her body breathes, bobs, and tilts with her mood. Voice is the primary conversation path: say **“Nyxie”**, **“Nyx”**, or **“Nixie”**, pause for the meow and three listening dots, then ask in English, Hindi, or Hinglish. Replies are English by default, even after spoken Hindi. If you explicitly ask for a Hindi reply, Nyxie uses English-led Hinglish in Latin letters; she never writes Devanagari or answers in full Hindi. Calling her again while she speaks cuts off her audio and returns her to listening. Replies appear in a typewriter bubble that grows to fit multiple lines and stays open while local speech plays. Meows, purrs, and hisses are separate expression sounds. Drag Nyxie along any monitor edge; corners magnetically snap into place and the body is pixel-aligned against both adjoining edges. The context menu can start or stop her slow perimeter roam.
 
-The full acceptance checklist and remaining limits are in [PROJECT_SCOPE.md](PROJECT_SCOPE.md).
 
 The project keeps the existing task planner and optional ESP32 desk display. The Rust app also serves its own planner at `http://localhost:7777`.
 

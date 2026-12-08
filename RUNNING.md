@@ -1,6 +1,6 @@
 # Running Nyxie
 
-Nyxie is the installed Windows desktop pet and voice-first local task helper. The detailed setup, assistant actions, notification relay, model constraints, and the full acceptance checklist are in [README.md](README.md), [PROJECT_SCOPE.md](PROJECT_SCOPE.md), and [vault/Ops/Run Nyxie.md](vault/Ops/Run%20Nyxie.md).
+Nyxie is the installed Windows desktop pet and voice-first local task helper. The detailed setup, assistant actions, notification relay, model constraints, and the full acceptance checklist are in [README.md](README.md).
 
 ## Start a conversation
 
@@ -85,4 +85,4 @@ From the repository root, run:
 .\tools\build-notification-package.ps1 -Install
 ```
 
-If Windows reports that the local development signer is not trusted on a new account, review the signing certificate and use the trust option described in [README.md](README.md#notifications). Build and flash instructions for the optional ESP32 desk display are in [vault/Ops/Build and Flash.md](vault/Ops/Build%20and%20Flash.md); the Windows app does not connect to it by default.
+If Windows reports that the local development signer is not trusted on a new account, review the signing certificate and use the trust option described in [README.md](README.md#notifications). The optional ESP32 desk display code is in `firmware/`; the Windows app does not connect to it by default.
