@@ -25,6 +25,8 @@ pub enum Step {
     OpenType(String, String),
     Type(String),
     Scroll(String),
+    Click(String),
+    Key(String),
 }
 
 impl Step {
@@ -39,6 +41,8 @@ impl Step {
             Self::OpenType(app, text) => format!("Open {app} and type: {text}"),
             Self::Type(text) => format!("Type: {text}"),
             Self::Scroll(direction) => format!("Scroll {direction}"),
+            Self::Click(name) => format!("Click {name}"),
+            Self::Key(name) => format!("Press {name}"),
         }
     }
 
@@ -49,6 +53,8 @@ impl Step {
             Self::OpenType(heard, text) => crate::desktop::open_app_and_type(&app_name(shared, heard), text),
             Self::Type(text) => crate::desktop::type_into_focused_control(text),
             Self::Scroll(direction) => crate::desktop::scroll(shared, direction, 3),
+            Self::Click(name) => finished(crate::control::click(shared, name)),
+            Self::Key(name) => finished(crate::control::press(shared, name)),
             Self::File(path) => crate::desktop::open_file(path),
             Self::Web(url) => crate::desktop::open_browser_tab(url),
             Self::Note(text) => crate::desktop::open_notepad_and_type(text),
@@ -94,8 +100,8 @@ pub(crate) fn sequence(body: &str) -> Result<Vec<Step>, String> {
     // Typing needs an app this sequence opened, never whatever happens to be in front.
     let mut opened = false;
     for step in &steps {
-        if matches!(step, Step::Type(_)) && !opened {
-            return Err("Open an app first, then type.".into());
+        if matches!(step, Step::Type(_) | Step::Click(_) | Step::Key(_)) && !opened {
+            return Err("Open an app first, then type or click.".into());
         }
         opened |= matches!(step, Step::App(_) | Step::OpenType(..));
     }
@@ -153,6 +159,11 @@ fn step(text: &str) -> Result<Step, String> {
         let direction = if lower.starts_with("scroll up") { "up" } else { "down" };
         return Ok(Step::Scroll(direction.to_owned()));
     }
+    match crate::control::parse(text) {
+        Some(crate::control::Act::Click(name)) => return Ok(Step::Click(name.to_owned())),
+        Some(crate::control::Act::Key(name)) => return Ok(Step::Key(name.to_owned())),
+        None => {}
+    }
     if let Some(app) = crate::intent::app_launch_target(text) {
         // The generic parser also accepts 'start' and 'show'. Routines keep
         // those phrases free for non-launch actions, like timers.
@@ -163,6 +174,14 @@ fn step(text: &str) -> Result<Step, String> {
         }
     }
     Err(format!("I can't use “{text}” as a step. Use open app, open file, open web, new Notepad note, or focus for a number of minutes."))
+}
+
+/// A step that needs confirmation ends the routine there.
+fn finished(result: Result<crate::control::Outcome, String>) -> Result<String, String> {
+    match result? {
+        crate::control::Outcome::Done(receipt) => Ok(receipt),
+        crate::control::Outcome::Waiting(question) => Err(question),
+    }
 }
 
 pub fn dispatch(

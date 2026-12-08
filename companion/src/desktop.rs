@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use crate::server::{PendingApproval, SharedRef};
+use crate::server::{PendingAction, PendingApproval, SharedRef};
 use crate::win::WindowTarget;
 
 const EXCLUDED: &[&str] = &[
@@ -859,6 +859,9 @@ pub fn type_into_focused_control(text: &str) -> Result<String, String> {
     let target = crate::win::target_for_hwnd(unsafe { GetForegroundWindow() } as isize)
         .filter(|target| !target.exe.eq_ignore_ascii_case("nyxie.exe"))
         .ok_or("I couldn't see an app window in front to type into.")?;
+    if matches!(target.exe.to_ascii_lowercase().as_str(), "claude.exe" | "codex.exe") {
+        return Err("I only write to Claude when you say “tell Claude”.".into());
+    }
     let _com = ComApartment::enter().map_err(|_| "Windows UI Automation couldn't initialize.")?;
     let automation: IUIAutomation = unsafe { CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER) }
         .map_err(|_| "Windows UI Automation is unavailable.")?;
@@ -888,6 +891,14 @@ pub fn type_into_focused_control(text: &str) -> Result<String, String> {
     Ok(format!("typed the text in {} without sending it", target.title))
 }
 
+/// "type hello": into the app the user was using.
+pub fn type_into_current_app(shared: &SharedRef, text: &str) -> Result<String, String> {
+    let target = shared.lock().map_err(|_| "Nyxie's state is busy")?.live.last_foreground.clone()
+        .ok_or("I don't have an app window to type into yet.")?;
+    activate(&target)?;
+    type_into_focused_control(text)
+}
+
 pub fn open_app_and_type(app: &str, text: &str) -> Result<String, String> {
     let opened = open_app(app)?;
     type_into_focused_control(text).map(|typed| format!("{opened} and {typed}"))
@@ -902,11 +913,11 @@ pub fn stage_send(shared: &SharedRef, summary: String) -> bool {
         return false;
     };
     shared.lock().map(|mut sh| {
-        // An empty runtime id marks "press Enter", not a button invocation.
         sh.live.pending_approval = Some(PendingApproval {
             summary,
             target,
             runtime_id: Vec::new(),
+            action: PendingAction::Send,
             expires_at: crate::server::unix_now() + 45,
         });
     }).is_ok()
@@ -1258,7 +1269,7 @@ pub fn open_notepad_and_type(text: &str) -> Result<String, String> {
     Err(saved())
 }
 
-struct ComApartment(bool);
+pub(crate) struct ComApartment(bool);
 
 impl ComApartment {
     fn enter() -> windows::core::Result<Self> {
@@ -1298,7 +1309,7 @@ fn app_automation_can_use_the_voice_threads_existing_com_apartment() {
     }
 }
 
-fn window_automation(
+pub(crate) fn window_automation(
     target: &WindowTarget,
 ) -> Result<(ComApartment, windows::Win32::UI::Accessibility::IUIAutomation, windows::Win32::UI::Accessibility::IUIAutomationElement), String> {
     use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
@@ -1436,7 +1447,7 @@ pub fn last_foreground_is_notepad(shared: &SharedRef) -> bool {
         .is_some_and(|exe| exe.eq_ignore_ascii_case("nyxie.exe"))
 }
 
-fn target_is_foreground(target: &WindowTarget, require_original_title: bool) -> bool {
+pub(crate) fn target_is_foreground(target: &WindowTarget, require_original_title: bool) -> bool {
     use windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
     let foreground = unsafe { GetForegroundWindow() };
     foreground as isize == target.hwnd
@@ -1595,7 +1606,7 @@ pub fn open_browser_tab(value: &str) -> Result<String, String> {
     Ok(format!("opened {url}"))
 }
 
-fn activate(target: &WindowTarget) -> Result<(), String> {
+pub(crate) fn activate(target: &WindowTarget) -> Result<(), String> {
     use windows_sys::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         BringWindowToTop, GetForegroundWindow, GetWindowThreadProcessId, IsWindow,
@@ -1746,6 +1757,7 @@ pub fn stage_approval(shared: &SharedRef, summary: &str) -> Result<String, Strin
         summary,
         target: target.clone(),
         runtime_id: id,
+        action: PendingAction::Approve,
         expires_at: crate::server::unix_now() + 45,
     });
     Ok(format!(
@@ -1797,7 +1809,7 @@ fn approval_button(
     Ok((name, id))
 }
 
-fn runtime_id(control: &windows::Win32::UI::Accessibility::IUIAutomationElement) -> Option<Vec<i32>> {
+pub(crate) fn runtime_id(control: &windows::Win32::UI::Accessibility::IUIAutomationElement) -> Option<Vec<i32>> {
     use windows::Win32::System::Ole::{
         SafeArrayDestroy, SafeArrayGetElement, SafeArrayGetLBound, SafeArrayGetUBound,
     };
@@ -1842,9 +1854,14 @@ pub fn resolve_approval(shared: &SharedRef, confirm: bool) -> Result<String, Str
     if !target_is_foreground(&pending.target, true) {
         return Err("The approval window changed. Review the current prompt in its app.".into());
     }
-    if pending.runtime_id.is_empty() {
-        press_enter(&pending.target)?;
-        return Ok("pressed Enter in WhatsApp to send your draft".into());
+    match &pending.action {
+        PendingAction::Send => {
+            press_enter(&pending.target)?;
+            return Ok("pressed Enter in WhatsApp to send your draft".into());
+        }
+        PendingAction::Click => return crate::control::click_confirmed(&pending.target, &pending.runtime_id),
+        PendingAction::Key(name) => return crate::control::send_key(name, &pending.target),
+        PendingAction::Approve => {}
     }
     let (_com, automation, root) = window_automation(&pending.target)?;
     let (button, _) = approval_button(&automation, &root, Some(&pending.runtime_id))?;

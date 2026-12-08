@@ -164,7 +164,16 @@ pub(crate) fn plain_request(request: &str) -> String {
         Some((verb, plain)) => format!("{plain}{}", &body[verb.len()..]),
         None => body.to_string(),
     };
-    let lower = text.to_ascii_lowercase();
+    // "open Calculator and click Five" is two steps.
+    let mut lower = text.to_ascii_lowercase();
+    if lower.starts_with("open ") {
+        if let Some((at, verb)) = ["click", "press"].iter().find_map(|v| lower.find(&format!(" and {v} ")).map(|at| (at, *v))) {
+            if !lower[..at].contains(" and type ") {
+                text.replace_range(at..at + verb.len() + 6, &format!(" then {verb} "));
+                lower = text.to_ascii_lowercase();
+            }
+        }
+    }
     if let (Some(open), true) = (lower.find(" kholo aur "), lower.ends_with(" likho")) {
         let said = &text[open + " kholo aur ".len()..text.len() - " likho".len()];
         return format!("open {} and type {said}", &text[..open]);
@@ -343,6 +352,7 @@ fn spoken_english_becomes_plain_requests() {
         ("Notepad kholo aur hello ji likho", "open Notepad and type hello ji"),
         ("can you open Notepad and type thank you", "open Notepad and type thank you"),
         ("don't open Chrome", "don't open Chrome"),
+        ("open Calculator and click Five", "open Calculator then click Five"),
         ("tell Claude to run the tests please", "tell Claude to run the tests please"),
     ] {
         assert_eq!(plain_request(said), plain, "{said}");

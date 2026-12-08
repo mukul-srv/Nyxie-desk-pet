@@ -53,11 +53,21 @@ pub struct Live {
     pub pending_notification_dismiss: Option<u64>,
 }
 
+/// What a confirmation will do.
+#[derive(Clone, Debug, PartialEq)]
+pub enum PendingAction {
+    Approve,
+    Send,
+    Click,
+    Key(String),
+}
+
 #[derive(Clone)]
 pub struct PendingApproval {
     pub summary: String,
     pub target: crate::win::WindowTarget,
     pub runtime_id: Vec<i32>,
+    pub action: PendingAction,
     pub expires_at: u64,
 }
 

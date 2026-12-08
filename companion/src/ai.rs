@@ -2388,8 +2388,8 @@ fn open_requested_app(shared: &SharedRef, app: &str) -> (String, Vec<String>) {
 fn send_reply(request: &str) -> Option<bool> {
     let body = crate::intent::command_body_raw(request).to_lowercase();
     match body.trim().trim_end_matches(['.', '!', '?']) {
-        "send it" | "send" | "yes send it" | "yes, send it" | "bhej do" => Some(true),
-        "cancel" | "don't send" | "dont send" | "do not send" | "don't send it" | "mat bhejo" => Some(false),
+        "send it" | "send" | "yes send it" | "yes, send it" | "bhej do" | "confirm" | "yes confirm" | "yes, confirm" | "do it" => Some(true),
+        "cancel" | "don't send" | "dont send" | "do not send" | "don't send it" | "don't do it" | "mat bhejo" => Some(false),
         _ => None,
     }
 }
@@ -2398,7 +2398,8 @@ fn staged_send_response(shared: &SharedRef, request: &str) -> Option<(String, Ve
     let answer = send_reply(request);
     {
         let mut sh = shared.lock().ok()?;
-        sh.live.pending_approval.as_ref().filter(|a| a.runtime_id.is_empty())?;
+        // Claude and Codex approvals are confirmed on the card only.
+        sh.live.pending_approval.as_ref().filter(|a| a.action != crate::server::PendingAction::Approve)?;
         if answer.is_none() {
             // Moving on drops the send, so a later "send it" cannot fire it.
             sh.live.pending_approval = None;
@@ -2406,8 +2407,8 @@ fn staged_send_response(shared: &SharedRef, request: &str) -> Option<(String, Ve
         }
     }
     Some(match crate::desktop::resolve_approval(shared, answer?) {
-        Ok(result) => (format!("Nyah, I {result}, Mukul :3"), vec!["WhatsApp send".into()]),
-        Err(error) => (error, vec!["WhatsApp send failed".into()]),
+        Ok(result) => (format!("Nyah, I {result}, Mukul :3"), vec!["confirmed action".into()]),
+        Err(error) => (error, vec!["confirmed action failed".into()]),
     })
 }
 
@@ -2463,6 +2464,13 @@ fn chat_turn(
     }
     if let Some(response) = direct_notification_response(shared, last_user) {
         return response;
+    }
+    if let Some(act) = crate::control::parse(last_user) {
+        return Ok(match crate::control::run(shared, &act) {
+            Ok(crate::control::Outcome::Done(result)) => (format!("Nyah, I {result} :3"), vec!["app control".into()]),
+            Ok(crate::control::Outcome::Waiting(question)) => (question, vec!["waiting for confirmation".into()]),
+            Err(error) => (error, vec!["app control failed".into()]),
+        });
     }
     if let Some(response) = direct_desktop_action(shared, last_user) {
         return Ok(response);
@@ -2575,6 +2583,13 @@ fn chat_turn(
                 ))
             }
         };
+    }
+    if let Some(text) = last_user.get(..5).filter(|verb| verb.eq_ignore_ascii_case("type ")).map(|_| last_user[5..].trim()) {
+        let text = resolve_random_number_request(text).unwrap_or_else(|| text.to_owned());
+        return Ok(match crate::desktop::type_into_current_app(shared, &text) {
+            Ok(result) => (format!("Nyah, I {result} :3"), vec!["type_text".into()]),
+            Err(error) => (error, vec!["typing failed".into()]),
+        });
     }
     if let Some(response) = direct_file_action(last_user) {
         return Ok(response);

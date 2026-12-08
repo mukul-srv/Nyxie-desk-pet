@@ -15,6 +15,7 @@ mod ai;
 mod appwin;
 mod art;
 mod commands;
+mod control;
 mod costume;
 mod desktop;
 mod device;
