@@ -16,7 +16,8 @@ pub fn process(bytes: &[u8]) -> Option<Art> {
     let img = image::load_from_memory(bytes).ok()?.to_rgb8();
     let (w, h) = img.dimensions();
     let side = w.min(h);
-    let cropped = image::imageops::crop_imm(&img, (w - side) / 2, (h - side) / 2, side, side).to_image();
+    let cropped =
+        image::imageops::crop_imm(&img, (w - side) / 2, (h - side) / 2, side, side).to_image();
     let small = image::imageops::resize(&cropped, ART_SIZE, ART_SIZE, FilterType::Triangle);
 
     let mut raw = Vec::with_capacity((ART_SIZE * ART_SIZE * 2) as usize);

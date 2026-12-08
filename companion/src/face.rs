@@ -2,7 +2,9 @@
 //! tiny-skia (anti-aliased, transparent). Coordinates are in "robot units" (the
 //! face is ~210 x 100 units) and mapped to pixels with `k`.
 
-use tiny_skia::{BlendMode, Color, FillRule, LineCap, Paint, PathBuilder, Pixmap, Rect, Stroke, Transform};
+use tiny_skia::{
+    BlendMode, Color, FillRule, LineCap, Paint, PathBuilder, Pixmap, Rect, Stroke, Transform,
+};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Mood {
@@ -69,8 +71,28 @@ struct Shape {
     brow_ang: f32,
 }
 
-const fn sh(w: f32, h: f32, r: f32, slant: f32, lid: f32, happy: f32, y_off: f32, brow_y: f32, brow_ang: f32) -> Shape {
-    Shape { w, h, r, slant, lid, happy, y_off, brow_y, brow_ang }
+const fn sh(
+    w: f32,
+    h: f32,
+    r: f32,
+    slant: f32,
+    lid: f32,
+    happy: f32,
+    y_off: f32,
+    brow_y: f32,
+    brow_ang: f32,
+) -> Shape {
+    Shape {
+        w,
+        h,
+        r,
+        slant,
+        lid,
+        happy,
+        y_off,
+        brow_y,
+        brow_ang,
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -223,7 +245,16 @@ struct Mods {
     scale: f32,
 }
 
-const NO_MODS: Mods = Mods { dy_l: 0.0, dy_r: 0.0, brow_l: 0.0, brow_r: 0.0, lid: 0.0, h_scale: 1.0, happy: 0.0, scale: 1.0 };
+const NO_MODS: Mods = Mods {
+    dy_l: 0.0,
+    dy_r: 0.0,
+    brow_l: 0.0,
+    brow_r: 0.0,
+    lid: 0.0,
+    h_scale: 1.0,
+    happy: 0.0,
+    scale: 1.0,
+};
 
 pub struct Face {
     mood: Mood,
@@ -275,10 +306,8 @@ pub struct Face {
     now: f32,
     rng: Rng,
 
-    /// Character face (persona with a trained voice) drawn instead of the eyes.
+    /// Fully animated character drawn instead of the fallback eyes.
     character: Option<crate::chars::Character>,
-    /// Original eyes + this character's features (helmet / hair / beard).
-    themed: Option<crate::chars::Character>,
     talk_on: bool,
     talk: f32,
 }
@@ -328,7 +357,6 @@ impl Face {
             now: 0.0,
             rng: Rng::new(),
             character: None,
-            themed: None,
             talk_on: false,
             talk: 0.0,
         }
@@ -338,11 +366,20 @@ impl Face {
         self.character = c;
     }
 
-    pub fn set_themed(&mut self, c: Option<crate::chars::Character>) {
-        self.themed = c;
+    /// The speech bubble is typing: the character's jaw and paws move.
+    pub fn is_idle(&self) -> bool {
+        self.mood == Mood::Idle && matches!(self.anim, Anim::None | Anim::LookAround)
     }
 
-    /// Voice is playing: the character's mouth / vents move.
+    pub fn peek_progress(&self) -> Option<f32> {
+        (self.anim == Anim::Peek)
+            .then(|| ((self.now - self.anim_start) / 1600.0).clamp(0.0, 1.0))
+    }
+
+    pub fn is_talking(&self) -> bool {
+        self.talk > 0.04
+    }
+
     pub fn set_talking(&mut self, on: bool) {
         self.talk_on = on;
     }
@@ -401,7 +438,11 @@ impl Face {
             return 0.05;
         }
         let t = now - self.line_start;
-        let active = if self.line_ms > 0.0 { self.line_ms * 0.85 } else { self.syllables as f32 * 230.0 };
+        let active = if self.line_ms > 0.0 {
+            self.line_ms * 0.85
+        } else {
+            self.syllables as f32 * 230.0
+        };
         if t < 0.0 || t >= active {
             return 0.05;
         }
@@ -498,7 +539,11 @@ impl Face {
     }
 
     pub fn update(&mut self, now: f32) {
-        let dt = if self.now == 0.0 { 16.0 } else { (now - self.now).clamp(0.0, 100.0) };
+        let dt = if self.now == 0.0 {
+            16.0
+        } else {
+            (now - self.now).clamp(0.0, 100.0)
+        };
         self.now = now;
         if dt <= 0.0 {
             return;
@@ -524,7 +569,13 @@ impl Face {
         self.zzz = approach(self.zzz, self.tgt.zzz, dt, 300.0);
         self.talk = approach(self.talk, if self.talk_on { 1.0 } else { 0.0 }, dt, 90.0);
         self.brows = approach(self.brows, self.tgt.brows, dt, 120.0);
-        let tc = if !self.mono { self.tgt.color } else if self.tgt.hearts > 0.5 { LOVE } else { WHITE };
+        let tc = if !self.mono {
+            self.tgt.color
+        } else if self.tgt.hearts > 0.5 {
+            LOVE
+        } else {
+            WHITE
+        };
         for i in 0..3 {
             self.col[i] = approach(self.col[i], tc[i], dt, 150.0);
         }
@@ -538,7 +589,12 @@ impl Face {
         self.smile = approach(self.smile, smile, dt, 120.0);
         self.o_mouth = approach(self.o_mouth, o, dt, 100.0);
         self.boot_open = approach(self.boot_open, 1.0, dt, 260.0);
-        self.sing_amt = approach(self.sing_amt, if self.sing_mode > 0 { 1.0 } else { 0.0 }, dt, 220.0);
+        self.sing_amt = approach(
+            self.sing_amt,
+            if self.sing_mode > 0 { 1.0 } else { 0.0 },
+            dt,
+            220.0,
+        );
         self.mouth_open = approach(self.mouth_open, self.mouth_target(), dt, 40.0);
 
         self.update_anim();
@@ -599,49 +655,54 @@ impl Face {
         let breathe = (now / 1500.0).sin() * 2.0;
 
         let cy = cy + (breathe - 7.0 * beat) * k;
-        let anim = {
-            let joy: f32 = match self.mood {
-                Mood::Happy | Mood::Excited | Mood::Love => 1.0,
-                Mood::Music => 0.5,
-                _ => 0.0,
-            };
-            // Syllable-ish mouth flap while the voice plays.
-            let flap = (0.5 + 0.5 * (now / 85.0).sin()) * (0.55 + 0.45 * (now / 230.0).sin().abs());
-            let a = crate::chars::Anim {
-                now,
-                open: b * (1.0 - 0.75 * self.cur_l.lid.clamp(0.0, 1.0)),
-                look_x: self.look_x,
-                look_y: self.look_y,
-                mouth: self.talk * flap,
-                talk: self.talk,
-                joy: joy.max(self.sing_amt * 0.5),
-                sad: if self.mood == Mood::Sad { 1.0 } else { 0.0 },
-                sparkles: self.sparkles,
-            };
-            a
+        let joy: f32 = match self.mood {
+            Mood::Happy | Mood::Excited | Mood::Love => 1.0,
+            Mood::Music => 0.5,
+            _ => 0.0,
+        };
+        let gesture_duration = match self.anim {
+            Anim::LookAround => 2600.0,
+            Anim::Curious => 2000.0,
+            Anim::Wiggle => 1000.0,
+            Anim::Yawn => 2400.0,
+            Anim::Peek => 1600.0,
+            Anim::None => 0.0,
+        };
+        let gesture_progress = if gesture_duration > 0.0 {
+            ((now - self.anim_start) / gesture_duration).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let anim = crate::chars::Anim {
+            now,
+            look_x: self.look_x,
+            look_y: self.look_y,
+            blink: b,
+            talk: self.talk,
+            joy: joy.max(self.sing_amt * 0.5),
+            sparkles: self.sparkles,
+            mood: self.mood,
+            gesture: self.anim,
+            gesture_progress,
         };
         if let Some(ch) = self.character {
-            // Head sways with the gaze and bobs a little while talking.
-            let (hx, hy) = (cx + self.look_x * 8.0 * k, cy + self.look_y * 4.0 * k - anim.mouth * 1.5 * k);
+            // The original art moves as one piece while a bubble types.
+            let (hx, hy) = (cx + self.look_x * 3.0 * k, cy + self.look_y * 2.0 * k);
             crate::chars::draw(ch, layer, fx, hx, hy, k * 0.95, &anim);
             return;
         }
 
         let base_cx = cx;
-        let cx = cx + 7.0 * (2.0 * std::f32::consts::PI * now / (2.0 * BEAT_MS)).sin() * self.sing_amt * k;
+        let cx = cx
+            + 7.0 * (2.0 * std::f32::consts::PI * now / (2.0 * BEAT_MS)).sin() * self.sing_amt * k;
         let lpx = self.look_x * 34.0 * k;
         let lpy = self.look_y * 14.0 * k;
-        // Themed faces shrink the eyes so the face around them shows.
-        let es = self.themed.map(crate::chars::themed_eye_scale).unwrap_or(1.0);
-        let l_scale = k * es * (1.0 - 0.07 * self.look_x);
-        let r_scale = k * es * (1.0 + 0.07 * self.look_x);
-        let col = match self.themed.and_then(crate::chars::themed_tint) {
-            Some(t) => rgba(t, 255),
-            None => rgba(self.col, 255),
-        };
+        let l_scale = k * (1.0 - 0.07 * self.look_x);
+        let r_scale = k * (1.0 + 0.07 * self.look_x);
+        let col = rgba(self.col, 255);
 
-        let l_cx = cx - (self.gap / 2.0 + self.cur_l.w * es / 2.0) * k + lpx;
-        let r_cx = cx + (self.gap / 2.0 + self.cur_r.w * es / 2.0) * k + lpx;
+        let l_cx = cx - (self.gap / 2.0 + self.cur_l.w / 2.0) * k + lpx;
+        let r_cx = cx + (self.gap / 2.0 + self.cur_r.w / 2.0) * k + lpx;
         let eye_y = cy + lpy;
 
         if self.hearts > 0.5 {
@@ -667,29 +728,25 @@ impl Face {
             eye(layer, r_cx, eye_y, &r, r_scale, false, col, !self.mono);
 
             if self.brows > 0.15 {
-                let l_top = eye_y - self.cur_l.h * l_scale * self.mods.h_scale / 2.0 + l.y_off * l_scale;
-                let r_top = eye_y - self.cur_r.h * r_scale * self.mods.h_scale / 2.0 + r.y_off * r_scale;
-                let bcol = self.themed.and_then(crate::chars::themed_brow).map(|c| rgba(c, 255)).unwrap_or(col);
-                self.brow(layer, l_cx, l_top, &l, l_scale, true, self.mods.brow_l, bcol);
-                self.brow(layer, r_cx, r_top, &r, r_scale, false, self.mods.brow_r, bcol);
+                let l_top =
+                    eye_y - self.cur_l.h * l_scale * self.mods.h_scale / 2.0 + l.y_off * l_scale;
+                let r_top =
+                    eye_y - self.cur_r.h * r_scale * self.mods.h_scale / 2.0 + r.y_off * r_scale;
+                self.brow(layer, l_cx, l_top, &l, l_scale, true, self.mods.brow_l, col);
+                self.brow(
+                    layer,
+                    r_cx,
+                    r_top,
+                    &r,
+                    r_scale,
+                    false,
+                    self.mods.brow_r,
+                    col,
+                );
             }
         }
 
-        if let Some(ch) = self.themed {
-            // Features are built around where the eyes really are this frame.
-            let g = crate::chars::EyeGeo {
-                lx: l_cx,
-                rx: r_cx,
-                y: eye_y,
-                lw: self.cur_l.w * l_scale,
-                lh: self.cur_l.h * l_scale * self.mods.h_scale,
-                rw: self.cur_r.w * r_scale,
-                rh: self.cur_r.h * r_scale * self.mods.h_scale,
-                k,
-            };
-            crate::chars::themed_back(ch, layer, &g, &anim);
-            crate::chars::themed_front(ch, layer, fx, &g, &anim);
-        } else if self.mono && self.sing_amt < 0.6 {
+        if self.mono && self.sing_amt < 0.6 {
             let mut c = col;
             c.apply_opacity(1.0 - self.sing_amt / 0.6);
             self.idle_mouth(layer, cx, eye_y + 58.0 * k, k, c);
@@ -709,18 +766,36 @@ impl Face {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn brow(&self, s: &mut Pixmap, cx: f32, eye_top: f32, e: &Shape, k: f32, is_left: bool, lift: f32, col: Color) {
+    fn brow(
+        &self,
+        s: &mut Pixmap,
+        cx: f32,
+        eye_top: f32,
+        e: &Shape,
+        k: f32,
+        is_left: bool,
+        lift: f32,
+        col: Color,
+    ) {
         let half_w = e.w * k * 0.36;
         let by = eye_top - (e.brow_y + lift) * k;
         let dy = e.brow_ang.to_radians().tan() * half_w;
         let th = (7.0 * k * self.brows).max(1.5);
-        let (outer, inner) = if is_left { (cx - half_w, cx + half_w) } else { (cx + half_w, cx - half_w) };
+        let (outer, inner) = if is_left {
+            (cx - half_w, cx + half_w)
+        } else {
+            (cx + half_w, cx - half_w)
+        };
         line(s, outer, by - dy, inner, by + dy, th, col);
     }
 
     fn idle_mouth(&self, s: &mut Pixmap, cx: f32, y: f32, k: f32, col: Color) {
         let th = (4.5 * k).max(1.5);
-        let st = Stroke { width: th, line_cap: LineCap::Round, ..Default::default() };
+        let st = Stroke {
+            width: th,
+            line_cap: LineCap::Round,
+            ..Default::default()
+        };
         let p = paint(col, BlendMode::SourceOver);
         if self.o_mouth > 0.5 {
             let (rx, ry) = (8.0 * k, 10.0 * k);
@@ -749,13 +824,39 @@ impl Face {
         if w < 3.0 || h < 2.0 {
             return;
         }
-        rrect(s, cx - w / 2.0, y - h / 2.0, w, h, w.min(h) / 2.0, col, BlendMode::SourceOver);
+        rrect(
+            s,
+            cx - w / 2.0,
+            y - h / 2.0,
+            w,
+            h,
+            w.min(h) / 2.0,
+            col,
+            BlendMode::SourceOver,
+        );
         if h > 9.0 * k.max(0.5) {
             let t = (3.0 * k).max(2.0);
             let (iw, ih) = (w - 2.0 * t, h - 2.0 * t);
-            rrect(s, cx - iw / 2.0, y - ih / 2.0, iw, ih, iw.min(ih) / 2.0, Color::TRANSPARENT, BlendMode::Clear);
+            rrect(
+                s,
+                cx - iw / 2.0,
+                y - ih / 2.0,
+                iw,
+                ih,
+                iw.min(ih) / 2.0,
+                Color::TRANSPARENT,
+                BlendMode::Clear,
+            );
             if o > 0.5 {
-                oval(s, cx, y + ih / 2.0 - 3.0 * k, iw / 3.0, (ih / 5.0).max(2.0), rgba(LOVE, 255), BlendMode::SourceOver);
+                oval(
+                    s,
+                    cx,
+                    y + ih / 2.0 - 3.0 * k,
+                    iw / 3.0,
+                    (ih / 5.0).max(2.0),
+                    rgba(LOVE, 255),
+                    BlendMode::SourceOver,
+                );
             }
         }
     }
@@ -782,7 +883,12 @@ impl Face {
     }
 
     fn sparkle(&self, s: &mut Pixmap, cx: f32, cy: f32, k: f32) {
-        const POS: [(f32, f32); 4] = [(-132.0, -45.0), (136.0, -35.0), (-118.0, 45.0), (124.0, 40.0)];
+        const POS: [(f32, f32); 4] = [
+            (-132.0, -45.0),
+            (136.0, -35.0),
+            (-118.0, 45.0),
+            (124.0, 40.0),
+        ];
         for (i, (px, py)) in POS.iter().enumerate() {
             let tw = (self.now / 210.0 + i as f32 * 1.7).sin().abs();
             let sz = (2.0 + 6.0 * tw) * self.sparkles * k;
@@ -802,7 +908,12 @@ impl Face {
 // ---------------------------------------------------------------- drawing helpers
 
 pub fn rgba(c: [f32; 3], a: u8) -> Color {
-    Color::from_rgba8(c[0].clamp(0.0, 255.0) as u8, c[1].clamp(0.0, 255.0) as u8, c[2].clamp(0.0, 255.0) as u8, a)
+    Color::from_rgba8(
+        c[0].clamp(0.0, 255.0) as u8,
+        c[1].clamp(0.0, 255.0) as u8,
+        c[2].clamp(0.0, 255.0) as u8,
+        a,
+    )
 }
 
 fn paint(c: Color, mode: BlendMode) -> Paint<'static> {
@@ -836,14 +947,26 @@ pub fn rrect_path(x: f32, y: f32, w: f32, h: f32, r: f32) -> Option<tiny_skia::P
 #[allow(clippy::too_many_arguments)]
 pub fn rrect(s: &mut Pixmap, x: f32, y: f32, w: f32, h: f32, r: f32, c: Color, mode: BlendMode) {
     if let Some(p) = rrect_path(x, y, w, h, r) {
-        s.fill_path(&p, &paint(c, mode), FillRule::Winding, Transform::identity(), None);
+        s.fill_path(
+            &p,
+            &paint(c, mode),
+            FillRule::Winding,
+            Transform::identity(),
+            None,
+        );
     }
 }
 
 pub fn oval(s: &mut Pixmap, cx: f32, cy: f32, rx: f32, ry: f32, c: Color, mode: BlendMode) {
     if let Some(r) = Rect::from_xywh(cx - rx, cy - ry, 2.0 * rx, 2.0 * ry) {
         if let Some(p) = PathBuilder::from_oval(r) {
-            s.fill_path(&p, &paint(c, mode), FillRule::Winding, Transform::identity(), None);
+            s.fill_path(
+                &p,
+                &paint(c, mode),
+                FillRule::Winding,
+                Transform::identity(),
+                None,
+            );
         }
     }
 }
@@ -853,8 +976,18 @@ pub fn line(s: &mut Pixmap, x0: f32, y0: f32, x1: f32, y1: f32, w: f32, c: Color
     pb.move_to(x0, y0);
     pb.line_to(x1, y1);
     if let Some(p) = pb.finish() {
-        let st = Stroke { width: w, line_cap: LineCap::Round, ..Default::default() };
-        s.stroke_path(&p, &paint(c, BlendMode::SourceOver), &st, Transform::identity(), None);
+        let st = Stroke {
+            width: w,
+            line_cap: LineCap::Round,
+            ..Default::default()
+        };
+        s.stroke_path(
+            &p,
+            &paint(c, BlendMode::SourceOver),
+            &st,
+            Transform::identity(),
+            None,
+        );
     }
 }
 
@@ -866,12 +999,27 @@ pub fn poly(s: &mut Pixmap, pts: &[(f32, f32)], c: Color, mode: BlendMode) {
     }
     pb.close();
     if let Some(p) = pb.finish() {
-        s.fill_path(&p, &paint(c, mode), FillRule::Winding, Transform::identity(), None);
+        s.fill_path(
+            &p,
+            &paint(c, mode),
+            FillRule::Winding,
+            Transform::identity(),
+            None,
+        );
     }
 }
 
 #[allow(clippy::too_many_arguments)]
-fn eye(s: &mut Pixmap, cx: f32, cy: f32, e: &Shape, k: f32, is_left: bool, col: Color, glint: bool) {
+fn eye(
+    s: &mut Pixmap,
+    cx: f32,
+    cy: f32,
+    e: &Shape,
+    k: f32,
+    is_left: bool,
+    col: Color,
+    glint: bool,
+) {
     let w = e.w * k;
     let h = e.h * k;
     if w < 2.0 || h < 1.0 {
@@ -886,7 +1034,16 @@ fn eye(s: &mut Pixmap, cx: f32, cy: f32, e: &Shape, k: f32, is_left: bool, col: 
     if glint && h > 28.0 * k {
         let gw = (w * 0.17).max(3.0);
         let gh = (h * 0.15).max(3.0);
-        rrect(s, x + w * 0.20, y + h * 0.16, gw, gh, gw.min(gh) / 2.0, Color::from_rgba8(255, 255, 255, 235), BlendMode::SourceOver);
+        rrect(
+            s,
+            x + w * 0.20,
+            y + h * 0.16,
+            gw,
+            gh,
+            gw.min(gh) / 2.0,
+            Color::from_rgba8(255, 255, 255, 235),
+            BlendMode::SourceOver,
+        );
     }
 
     let clear = Color::TRANSPARENT;
@@ -895,7 +1052,12 @@ fn eye(s: &mut Pixmap, cx: f32, cy: f32, e: &Shape, k: f32, is_left: bool, col: 
     if e.lid > 0.02 {
         let lh = h * e.lid.min(0.95);
         if let Some(rc) = Rect::from_xywh(x - pad, y - pad, w + 2.0 * pad, lh + pad) {
-            s.fill_rect(rc, &paint(clear, BlendMode::Clear), Transform::identity(), None);
+            s.fill_rect(
+                rc,
+                &paint(clear, BlendMode::Clear),
+                Transform::identity(),
+                None,
+            );
         }
         top = y + lh;
     }
@@ -903,16 +1065,32 @@ fn eye(s: &mut Pixmap, cx: f32, cy: f32, e: &Shape, k: f32, is_left: bool, col: 
     let sl = e.slant * k;
     let (xl, xr) = (x - pad, x + w + pad);
     if sl > 1.0 {
-        let tri = if is_left { [(xl, top - pad), (xr, top - pad), (xr, top + sl)] } else { [(xl, top - pad), (xr, top - pad), (xl, top + sl)] };
+        let tri = if is_left {
+            [(xl, top - pad), (xr, top - pad), (xr, top + sl)]
+        } else {
+            [(xl, top - pad), (xr, top - pad), (xl, top + sl)]
+        };
         poly(s, &tri, clear, BlendMode::Clear);
     } else if sl < -1.0 {
         let d = -sl;
-        let tri = if is_left { [(xl, top - pad), (xr, top - pad), (xl, top + d)] } else { [(xl, top - pad), (xr, top - pad), (xr, top + d)] };
+        let tri = if is_left {
+            [(xl, top - pad), (xr, top - pad), (xl, top + d)]
+        } else {
+            [(xl, top - pad), (xr, top - pad), (xr, top + d)]
+        };
         poly(s, &tri, clear, BlendMode::Clear);
     }
 
     if e.happy > 0.02 {
-        oval(s, cx, y + h + h * 0.15, w * 0.72, h * 0.58 * e.happy.min(1.0), clear, BlendMode::Clear);
+        oval(
+            s,
+            cx,
+            y + h + h * 0.15,
+            w * 0.72,
+            h * 0.58 * e.happy.min(1.0),
+            clear,
+            BlendMode::Clear,
+        );
     }
 }
 
@@ -921,9 +1099,42 @@ fn heart(s: &mut Pixmap, cx: f32, cy: f32, size: f32, col: Color) {
     if r < 1.5 {
         return;
     }
-    oval(s, cx - r * 0.95, cy - r * 0.5, r, r, col, BlendMode::SourceOver);
-    oval(s, cx + r * 0.95, cy - r * 0.5, r, r, col, BlendMode::SourceOver);
-    poly(s, &[(cx - r * 1.93, cy - r * 0.15), (cx + r * 1.93, cy - r * 0.15), (cx, cy + r * 2.2)], col, BlendMode::SourceOver);
+    oval(
+        s,
+        cx - r * 0.95,
+        cy - r * 0.5,
+        r,
+        r,
+        col,
+        BlendMode::SourceOver,
+    );
+    oval(
+        s,
+        cx + r * 0.95,
+        cy - r * 0.5,
+        r,
+        r,
+        col,
+        BlendMode::SourceOver,
+    );
+    poly(
+        s,
+        &[
+            (cx - r * 1.93, cy - r * 0.15),
+            (cx + r * 1.93, cy - r * 0.15),
+            (cx, cy + r * 2.2),
+        ],
+        col,
+        BlendMode::SourceOver,
+    );
     let g = (r * 0.28).max(1.5);
-    oval(s, cx - r * 1.2, cy - r * 0.85, g, g, Color::from_rgba8(255, 255, 255, 235), BlendMode::SourceOver);
+    oval(
+        s,
+        cx - r * 1.2,
+        cy - r * 0.85,
+        g,
+        g,
+        Color::from_rgba8(255, 255, 255, 235),
+        BlendMode::SourceOver,
+    );
 }
