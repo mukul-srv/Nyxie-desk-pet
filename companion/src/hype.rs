@@ -343,7 +343,8 @@ mod tests {
             }
         }
         assert!(all.len() >= 350, "{}", all.len());
-        assert!(25 * 2 > REMEMBERED);
+        // Two sections of at least 25 always leave something unsaid.
+        const { assert!(REMEMBERED < 50) };
     }
 
     #[test]
