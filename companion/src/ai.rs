@@ -2176,6 +2176,68 @@ pub fn chat(
     tx: &Sender<AppEvent>,
     history: &[Value],
 ) -> Result<(String, Vec<String>), String> {
+    let said = history.iter().rev().find(|m| m["role"] == "user").and_then(|m| m["content"].as_str()).unwrap_or("");
+    if let Some(response) = profile_answer(shared, said) {
+        return Ok(response);
+    }
+    let (result, asked) = crate::browser::interactive(|| chat_reply(shared, tx, history));
+    match asked {
+        Some(pending) => Ok(ask_profile(shared, pending)),
+        None => result,
+    }
+}
+
+/// Hold the opening and put the question as this turn's reply.
+pub(crate) fn ask_profile(shared: &SharedRef, pending: crate::browser::Pending) -> (String, Vec<String>) {
+    let question = pending.question();
+    if let Ok(mut sh) = shared.lock() {
+        sh.live.pending_profile = Some(pending);
+    }
+    (question, vec!["asked for a browser profile".into()])
+}
+
+/// Take the reply to "Which profile?". It returns before any approval handling,
+/// so naming a profile can never confirm something.
+fn profile_answer(shared: &SharedRef, said: &str) -> Option<(String, Vec<String>)> {
+    use crate::browser::Answer;
+    let mut pending = {
+        let mut sh = shared.lock().ok()?;
+        let pending = sh.live.pending_profile.take()?;
+        let now = crate::server::unix_now();
+        // A click or send staged since the question owns the next reply.
+        let staged = sh.live.pending_approval.as_ref()
+            .is_some_and(|a| a.action != crate::server::PendingAction::Approve && a.expires_at >= now);
+        if staged || pending.until < now {
+            return None;
+        }
+        pending
+    };
+    let did = vec!["browser profile".to_string()];
+    let reply = match pending.profiles.answer(pending.browser.name, crate::intent::command_body_raw(said)) {
+        Answer::Open(profile) => match crate::desktop::open_profile(pending.browser, profile, pending.url.as_deref()) {
+            Ok(result) => {
+                remember_current_foreground(shared);
+                format!("Nyah, I {result} :3")
+            }
+            Err(error) => format!("I couldn't open it. {error}"),
+        },
+        Answer::Cancel => "Okay, I won't open it.".into(),
+        Answer::Unclear if !pending.retried => {
+            pending.retried = true;
+            pending.wait_again();
+            return Some(ask_profile(shared, pending));
+        }
+        Answer::Unclear => "I still couldn't tell which profile, so I opened nothing.".into(),
+        Answer::Other => return None,
+    };
+    Some((reply, did))
+}
+
+fn chat_reply(
+    shared: &SharedRef,
+    tx: &Sender<AppEvent>,
+    history: &[Value],
+) -> Result<(String, Vec<String>), String> {
     let last_user = history
         .iter()
         .rev()

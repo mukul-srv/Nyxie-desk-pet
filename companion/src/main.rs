@@ -15,6 +15,7 @@ mod ai;
 mod appwin;
 mod art;
 mod banners;
+mod browser;
 mod commands;
 mod control;
 mod feeds;

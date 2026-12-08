@@ -265,7 +265,7 @@ pub fn dispatch(
 fn run(shared: &SharedRef, tx: &Sender<AppEvent>, name: Option<&str>, steps: &[Step]) -> (String, Vec<String>) {
     let mut receipts = Vec::new();
     for (index, step) in steps.iter().enumerate() {
-        match step.run(shared, tx) {
+        match crate::browser::without_asking(|| step.run(shared, tx)) {
             Ok(receipt) => {
                 receipts.push(receipt);
                 // A following scroll targets what this step just opened.

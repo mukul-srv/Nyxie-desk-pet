@@ -1180,6 +1180,27 @@ pub fn open_app(app: &str) -> Result<String, String> {
         open_whatsapp_uri("whatsapp:")?;
         return Ok("opened WhatsApp".into());
     }
+    if let Some((browser, query, said_profile)) = crate::browser::request(app) {
+        // "Chrome Remote Desktop" is an app, not a profile.
+        if query.is_empty() || said_profile || find_shortcut(app)?.is_none() {
+            if let (Some(exe), Some(profiles)) = (browser.executable(), browser.profiles()) {
+                if query.is_empty() {
+                    if let Some(question) = crate::browser::ask(browser, &profiles, None) {
+                        return Err(question);
+                    }
+                }
+                match profiles.pick(browser.name, &query) {
+                    Ok(profile) => return open_browser_window(browser, &exe, profile),
+                    Err(error) if said_profile => return Err(error),
+                    Err(error) => return open_installed(app).map_err(|_| error),
+                }
+            }
+        }
+    }
+    open_installed(app)
+}
+
+fn open_installed(app: &str) -> Result<String, String> {
     if let Some(shortcut) = find_shortcut(app)? {
         let shown_name = shortcut.file_stem().unwrap_or_default().to_string_lossy();
         let (pid, _) = shell_open(&shortcut.to_string_lossy(), None, app)?;
@@ -1190,6 +1211,77 @@ pub fn open_app(app: &str) -> Result<String, String> {
     let registered = registered_app(app)?;
     launch_registered_app(&registered)?;
     Ok(format!("opened {}", registered.name))
+}
+
+fn profile_argument(profile: Option<&str>) -> String {
+    profile.map(|dir| format!("--profile-directory=\"{dir}\"")).unwrap_or_default()
+}
+
+fn open_browser_window(browser: &crate::browser::Browser, exe: &std::path::Path, profile: Option<&str>) -> Result<String, String> {
+    let before: Vec<_> = crate::win::windows_for_exe(browser.exe).iter().map(|window| window.hwnd).collect();
+    let (pid, previous) = shell_open(&exe.to_string_lossy(), Some(&profile_argument(profile)), browser.name)?;
+    // Another profile's window may already be open: wait for the new one first.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < deadline {
+        let new = crate::win::windows_for_exe(browser.exe).into_iter().find(|window| !before.contains(&window.hwnd));
+        if new.is_some_and(|window| activate(&window).is_ok()) {
+            return Ok(format!("opened {}", browser.name));
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    focus_shell_target(pid, &[browser.exe], None, previous, browser.name)?;
+    Ok(format!("opened {}", browser.name))
+}
+
+fn launch_url(exe: &std::path::Path, profile: &str, url: &str) -> Result<(Option<u32>, isize), String> {
+    let parameters = format!("{} \"{url}\"", profile_argument(Some(profile)));
+    shell_open(&exe.to_string_lossy(), Some(&parameters), "the browser")
+}
+
+/// Finish an opening after the user named a profile. `url` was checked before it was held.
+pub fn open_profile(browser: &crate::browser::Browser, profile: &str, url: Option<&str>) -> Result<String, String> {
+    let exe = browser.executable().ok_or_else(|| format!("I couldn't find {}.", browser.name))?;
+    let Some(url) = url else {
+        return open_browser_window(browser, &exe, Some(profile));
+    };
+    let (pid, previous) = launch_url(&exe, profile, url)?;
+    focus_shell_target(pid, &[browser.exe], None, previous, "the browser")?;
+    Ok(format!("opened {url}"))
+}
+
+/// Open a URL through Chrome or Brave with a profile when one is the default browser.
+fn shell_open_url(url: &str) -> Result<(Option<u32>, isize), String> {
+    // Anything that could split into a second argument takes the plain route.
+    let safe = !url.chars().any(|c| c.is_whitespace() || c.is_control() || matches!(c, '"' | '\\'));
+    let browser = default_browser().and_then(|id| crate::browser::BROWSERS.iter().find(|b| id.starts_with(b.prog_id)));
+    if let Some((browser, exe, profiles)) = browser
+        .filter(|_| safe)
+        .and_then(|b| Some((b, b.executable()?, b.profiles()?)))
+    {
+        if let Some(question) = crate::browser::ask(browser, &profiles, Some(url)) {
+            return Err(question);
+        }
+        if let Ok(Some(profile)) = profiles.pick(browser.name, "") {
+            return launch_url(&exe, profile, url);
+        }
+    }
+    shell_open(url, None, "the browser")
+}
+
+fn default_browser() -> Option<String> {
+    use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_SZ};
+
+    let key = wide(r"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice");
+    let value = wide("ProgId");
+    let mut buffer = [0_u16; 128];
+    let mut bytes = std::mem::size_of_val(&buffer) as u32;
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER, key.as_ptr(), value.as_ptr(), RRF_RT_REG_SZ,
+            std::ptr::null_mut(), buffer.as_mut_ptr().cast(), &mut bytes,
+        )
+    };
+    (status == 0).then(|| String::from_utf16_lossy(&buffer).trim_end_matches('\0').to_string())
 }
 
 fn open_explorer() -> Result<String, String> {
@@ -1730,7 +1822,7 @@ pub fn open_browser_tab(value: &str) -> Result<String, String> {
     if !(url.starts_with("https://") || url.starts_with("http://")) || url.contains(['\r', '\n']) {
         return Err("That doesn't look like a web address.".into());
     }
-    let (pid, previous) = shell_open(&url, None, "the browser")?;
+    let (pid, previous) = shell_open_url(&url)?;
     focus_shell_target(
         pid,
         &[

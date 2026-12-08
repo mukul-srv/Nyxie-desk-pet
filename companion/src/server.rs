@@ -43,6 +43,8 @@ pub struct Live {
     /// A fired reminder waiting for the voice thread to read it out.
     pub spoken_reminder: Option<String>,
     pub voice_partial: String,
+    /// "Which Chrome profile?" waiting for the next message.
+    pub pending_profile: Option<crate::browser::Pending>,
     /// A "Teach Nyxie" word for the voice thread to listen for, until this Unix time.
     pub teach: Option<(String, u64)>,
     pub web_reference: Option<(String, String)>,

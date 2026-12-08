@@ -35,6 +35,10 @@ Say **“Nyxie, open WhatsApp and text Arpit hi”** or **“send a message to A
 
 She opens the draft and waits. Check the name at the top of the chat, then say **“send it”** or **“cancel”**.
 
+## Chrome and Brave profiles
+
+Nyxie opens Chrome and Brave straight into a profile, so you skip the profile picker. If there is more than one profile she asks first: **“Which Chrome profile: Home, Work or Study?”** Answer with a name or part of it, or **“the second one”**; **“cancel”** drops it, and so does any other request. The question lasts about 45 seconds. Name the profile up front to skip it: **“open Chrome work”** or **“open Brave personal profile”**. If the name fits no profile or several, she lists them and opens nothing. The same question comes before a web page or search when Chrome or Brave is your default browser. Routines cannot ask, so they use the profile you used last.
+
 ## Teach Nyxie
 
 If Nyxie keeps writing a name, your city or “Nyxie” wrongly, teach her. In **Settings → Teach Nyxie**, write what you mean, press **Teach**, and say it each time she asks (three times). No wake word is needed, and nothing said during teaching runs as a command. The wake word microphone must be on.

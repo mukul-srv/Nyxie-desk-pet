@@ -821,8 +821,13 @@ fn converse(
             return heard_request;
         }
 
-        let result = if notification_prompt {
-            if let Some(response) = crate::ai::direct_notification_response(shared, &transcript) {
+        // The answer to "Which profile?" goes to chat even during a notification prompt.
+        let choosing = shared.lock().is_ok_and(|sh| sh.live.pending_profile.is_some());
+        let result = if notification_prompt && !choosing {
+            let (response, asked) = crate::browser::interactive(|| crate::ai::direct_notification_response(shared, &transcript));
+            if let Some(pending) = asked {
+                Ok(crate::ai::ask_profile(shared, pending))
+            } else if let Some(response) = response {
                 response
             } else if let Some(reply) = crate::nyxie::quick(shared, tx, &transcript) {
                 Ok((reply, vec!["Nyxie quip".into()]))
