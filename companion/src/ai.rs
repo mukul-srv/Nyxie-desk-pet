@@ -2450,6 +2450,8 @@ fn chat_turn(
         let Some((recipient, message)) = draft else {
             return Ok(("Say “open WhatsApp and text” followed by the contact name and your message, nyah.".into(), vec![]));
         };
+        let (recipient, message) = crate::whatsapp::join_spelled(recipient, message);
+        let (recipient, message) = (recipient.as_str(), message.as_str());
         // Speech recognition writes a lone "hi" as "high".
         let message = if message.trim_end_matches(['.', '!', '?']).eq_ignore_ascii_case("high") { "hi" } else { message };
         let saved = shared.lock().map(|sh| sh.store.prefs.whatsapp_contacts.clone()).unwrap_or_default();

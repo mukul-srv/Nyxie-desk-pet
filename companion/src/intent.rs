@@ -144,7 +144,7 @@ pub(crate) fn command_body_raw(mut body: &str) -> &str {
 /// Only the front of the sentence changes, so dictated text stays as spoken.
 pub(crate) fn plain_request(request: &str) -> String {
     const LEAD: &[&str] = &[
-        "um ", "uh ", "umm ", "okay ", "ok ", "so ", "yeah ", "alright ", "now ", "just ", "quickly ",
+        "next we ", "um ", "uh ", "umm ", "okay ", "ok ", "so ", "yeah ", "alright ", "now ", "just ", "quickly ",
         "please ", "go ahead and ", "can you ", "could you ", "would you ", "will you ", "can u ",
         "i want you to ", "i need you to ", "i'd like you to ", "i would like you to ", "help me ",
         "um, ", "uh, ", "umm, ", "okay, ", "ok, ", "so, ", "yeah, ", "alright, ",
