@@ -62,6 +62,13 @@ She acts in the app you used last.
 
 Clicks such as Delete, Send, Pay or Allow, the Enter, Space, Delete and Backspace keys, closing a tab, and anything in a terminal, Claude or Codex wait for **“confirm”** or **“cancel”**. Text goes to Claude only when you say **“tell Claude.”** Some apps do not expose their buttons to Windows; she says so instead of guessing.
 
+## Life on the screen
+
+- She watches the pointer, ducks when it flicks past, purrs when rubbed back and forth, perks up after a few seconds of typing and starts when a notification arrives. Only the pointer position and the time of the last input are used; keys are never read.
+- With "Play on her own" on, she does something every 16-36 seconds: stretch, loaf, wash, nap, hunt a toy, hide in a box, watch a butterfly, peek, yawn (more at night) or stroll along the screen edge and sit somewhere new. A stroll does not change the saved spot.
+- Silent text bubbles arrive every 3-6 minutes (chill: 10-18, max: 1.5-3), matched to the kind of app and the time of day. None appear during full-screen apps, focus mode, voice conversation, "Tuck away" or while another bubble is up. The lines are in `companion/assets/nyxie/lines.txt`.
+- Reduced motion (Windows animation setting) stops these scenes, strolls and pointer ducking.
+
 ## Weather, news and scores
 
 Say **“my city is Pune”** once, then **“what's the weather”** or **“will it rain tomorrow.”** Also **“weather in Delhi”**, **“what's the news”**, **“any cricket news”**, **“what's the score of India vs Australia.”** Scores come as recent headlines, not a live scoreboard. **“Open source”** opens the page. Only these questions send your city (to Open-Meteo) or topic (to Google News).
