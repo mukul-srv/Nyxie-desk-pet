@@ -42,7 +42,7 @@ pub fn take_dialogue_pick() -> Option<usize> {
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
-use tiny_skia::{
+use tiny_skia::{IntRect, 
     Color, FillRule, LineCap, Mask, Paint, PathBuilder, Pixmap, PixmapPaint, Rect, Stroke, Transform,
 };
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM};
@@ -1112,18 +1112,28 @@ fn pixelate(pm: &mut Pixmap, (x, y, w, h): (f32, f32, f32, f32), block: usize) {
 
 fn composite_mascot(
     canvas: &mut Pixmap,
-    layer: &mut Pixmap,
+    layer: &Pixmap,
     path: &tiny_skia::Path,
     body: (f32, f32, f32, f32),
     style: Style,
     scale: f32,
 ) {
     let pixel = style == Style::Pixel;
-    crate::pet_fx::finish_mascot(layer, scale);
-    if pixel { pixelate(layer, body, (3.0 * scale).round() as usize); }
-    if let Some(mut mask) = Mask::new(canvas.width(), canvas.height()) {
+    // Only the notch shows her, and the rim pass visits every pixel it is given.
+    let (left, top) = (body.0.floor().max(0.0) as i32, body.1.floor().max(0.0) as i32);
+    let right = ((body.0 + body.2).ceil().max(0.0) as u32).min(layer.width());
+    let bottom = ((body.1 + body.3).ceil().max(0.0) as u32).min(layer.height());
+    let inside = IntRect::from_xywh(left, top, right.saturating_sub(left as u32), bottom.saturating_sub(top as u32));
+    if let (Some(mut mascot), Some(mut mask)) =
+        (inside.and_then(|area| layer.clone_rect(area)), Mask::new(canvas.width(), canvas.height()))
+    {
+        crate::pet_fx::finish_mascot(&mut mascot, scale);
+        if pixel {
+            let whole = (0.0, 0.0, mascot.width() as f32, mascot.height() as f32);
+            pixelate(&mut mascot, whole, (3.0 * scale).round() as usize);
+        }
         mask.fill_path(path, FillRule::Winding, !pixel, Transform::identity());
-        canvas.draw_pixmap(0, 0, layer.as_ref(), &PixmapPaint::default(), Transform::identity(), Some(&mask));
+        canvas.draw_pixmap(left, top, mascot.as_ref(), &PixmapPaint::default(), Transform::identity(), Some(&mask));
     }
     frame_details(canvas, style, body, scale);
 }
