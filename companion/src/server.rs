@@ -40,6 +40,8 @@ pub struct Live {
     pub notification_access: String,
     pub voice_status: String,
     pub voice_last_input: String,
+    /// A fired reminder waiting for the voice thread to read it out.
+    pub spoken_reminder: Option<String>,
     pub voice_partial: String,
     pub web_reference: Option<(String, String)>,
     pub pending_routine: Option<(crate::routines::Routine, u64)>,

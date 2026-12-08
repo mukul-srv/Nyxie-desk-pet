@@ -108,7 +108,9 @@ impl VoiceModels {
     }
 
     fn recognizer(&self, language: SpeechLanguage) -> Result<SpeechRecognizer, String> {
-        if language == SpeechLanguage::English && Self::asr_ready(&self.english_asr, &ENGLISH_FILES) {
+        // The larger multilingual model hears accents and names better; the small
+        // English one is the fallback when it isn't installed.
+        if language == SpeechLanguage::English && !Self::asr_ready(&self.asr, &NEMOTRON_FILES) && Self::asr_ready(&self.english_asr, &ENGLISH_FILES) {
             return create_english_recognizer(&self.english_asr).map(SpeechRecognizer::English);
         }
         if !Self::asr_ready(&self.asr, &NEMOTRON_FILES) {
@@ -491,6 +493,22 @@ fn run_wake_listener(
         if last_conversation.elapsed() >= SPEECH_IDLE {
             speech.idle();
         }
+        // A bubble is easy to miss, so say reminders out loud too.
+        let reminder = shared.lock().ok().and_then(|mut sh| sh.live.spoken_reminder.take());
+        if let Some(text) = reminder.filter(|_| spoken_replies(shared)) {
+            if speech.tts.is_none() {
+                speech.tts = create_tts(models).ok();
+            }
+            if let Some(tts) = &speech.tts {
+                set_status(shared, "speaking");
+                if let Err(error) = speak(&crate::hindi::for_voice(&text), "", tts, &rx, resampler.as_ref(), &kws, &kws_stream) {
+                    crate::log(&format!("local speech output failed: {error}"));
+                }
+                set_status(shared, "wake_listening");
+            }
+            last_conversation = Instant::now();
+            continue;
+        }
         if let Some((id, _)) = active_notification_prompt(shared)
             .filter(|(id, _)| Some(*id) != offered_notification)
         {
@@ -670,7 +688,9 @@ fn converse(
         if transcript.is_empty() {
             return heard_request;
         }
-        if is_wake_name(&transcript) {
+        // Right after the wake word, its tail is often transcribed as words.
+        let transcript = if prompt { after_wake_echo(&transcript).to_string() } else { transcript };
+        if transcript.is_empty() || is_wake_name(&transcript) {
             // The wake-word meow already acknowledged her; keep the listening
             // indicator visible while waiting for the actual request.
             notification_prompt = false;
@@ -734,7 +754,7 @@ fn converse(
             Err(error) => {
                 crate::log(&format!("voice chat failed: {error}"));
                 (
-                    "That didn't match a command, and my chat brain, Ollama, isn't running, nyah.".into(),
+                    format!("I heard “{transcript}”. That isn't a command I know, and Ollama isn't running, nyah."),
                     false,
                     false,
                 )
@@ -803,6 +823,52 @@ fn converse(
         // transcript switches the overlay back to active listening.
         prompt = false;
     }
+}
+
+/// Drop leading words that are really "Nyxie" as the recognizer writes it.
+fn after_wake_echo(text: &str) -> &str {
+    const ECHOES: &[&[&str]] = &[
+        &["next", "thing"], &["next", "see"], &["next", "we"], &["nick", "see"], &["hey"], &["nyx"], &["nyxie"],
+        &["nixie"], &["nixi"], &["nicky"], &["mixy"], &["mix", "in", "hot"], &["mix", "in"], &["mixing"],
+        &["next", "c"], &["next", "here"], &["see"], &["sea"], &["c"],
+    ];
+    let mut rest = text;
+    'words: loop {
+        rest = rest.trim_start_matches(|c: char| !c.is_alphanumeric());
+        // "Next, open ..." but not "next song".
+        if rest.get(..5).is_some_and(|head| head.eq_ignore_ascii_case("next,")) {
+            rest = &rest[5..];
+            continue;
+        }
+        for echo in ECHOES {
+            let mut tail = rest;
+            let matched = echo.iter().all(|word| {
+                tail = tail.trim_start_matches(|c: char| !c.is_alphanumeric());
+                let end = tail.find(|c: char| !c.is_alphanumeric()).unwrap_or(tail.len());
+                let same = tail[..end].eq_ignore_ascii_case(word);
+                tail = &tail[end..];
+                same
+            });
+            if matched {
+                rest = tail;
+                continue 'words;
+            }
+        }
+        return rest;
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn drops_the_echo_of_the_wake_word() {
+    for only_echo in ["C.", "See", "Next thing", "Mixing", "Next, see. Next, see."] {
+        assert_eq!(after_wake_echo(only_echo), "", "{only_echo}");
+    }
+    assert_eq!(after_wake_echo("See Remind me to drink water"), "Remind me to drink water");
+    assert_eq!(after_wake_echo("Next song please"), "Next song please");
+    assert_eq!(after_wake_echo("Next, open the Calculator."), "open the Calculator.");
+    assert_eq!(after_wake_echo("Mixy Open Calculator"), "Open Calculator");
+    assert_eq!(after_wake_echo("What time is it?"), "What time is it?");
 }
 
 fn is_wake_name(text: &str) -> bool {

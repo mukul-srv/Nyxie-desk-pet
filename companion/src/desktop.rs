@@ -1808,30 +1808,37 @@ pub(crate) fn click_element(
 ) -> Result<(), String> {
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{mouse_event, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP};
     use windows_sys::Win32::UI::WindowsAndMessaging::{GetAncestor, GetCursorPos, SetCursorPos, WindowFromPoint, GA_ROOT};
-    let rect = unsafe { element.CurrentBoundingRectangle() }
-        .ok()
-        .filter(|r| r.right > r.left && r.bottom > r.top)
-        .ok_or("That control isn't on screen.")?;
-    let point = windows_sys::Win32::Foundation::POINT { x: (rect.left + rect.right) / 2, y: (rect.top + rect.bottom) / 2 };
-    unsafe {
-        let mut before = std::mem::zeroed();
-        if GetCursorPos(&mut before) == 0 {
-            return Err("I couldn't use the pointer.".into());
+    let mut before = unsafe { std::mem::zeroed() };
+    if unsafe { GetCursorPos(&mut before) } == 0 {
+        return Err("I couldn't use the pointer.".into());
+    }
+    // A window that just opened can still be moving into place, so look again.
+    let mut clicked = false;
+    for _ in 0..12 {
+        let Some(rect) = unsafe { element.CurrentBoundingRectangle() }.ok().filter(|r| r.right > r.left && r.bottom > r.top) else {
+            std::thread::sleep(Duration::from_millis(150));
+            continue;
+        };
+        let point = windows_sys::Win32::Foundation::POINT { x: (rect.left + rect.right) / 2, y: (rect.top + rect.bottom) / 2 };
+        unsafe {
+            SetCursorPos(point.x, point.y);
+            clicked = target_is_foreground(target, false)
+                && GetAncestor(WindowFromPoint(point), GA_ROOT) == target.hwnd as windows_sys::Win32::Foundation::HWND;
+            if clicked {
+                mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0);
+                mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0);
+            }
         }
-        SetCursorPos(point.x, point.y);
-        let uncovered = target_is_foreground(target, false)
-            && GetAncestor(WindowFromPoint(point), GA_ROOT) == target.hwnd as windows_sys::Win32::Foundation::HWND;
-        if uncovered {
-            mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0);
-            mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0);
-            std::thread::sleep(Duration::from_millis(60));
+        std::thread::sleep(Duration::from_millis(if clicked { 60 } else { 150 }));
+        if clicked {
+            break;
         }
-        SetCursorPos(before.x, before.y);
-        if uncovered {
-            Ok(())
-        } else {
-            Err("Another window covers that, so I didn't click.".into())
-        }
+    }
+    unsafe { SetCursorPos(before.x, before.y) };
+    if clicked {
+        Ok(())
+    } else {
+        Err("Another window covers that, so I didn't click.".into())
     }
 }
 
