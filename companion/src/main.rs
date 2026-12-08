@@ -43,6 +43,7 @@ mod server;
 mod sound;
 mod spotify;
 mod store;
+mod teach;
 mod voice;
 mod whatsapp;
 mod win;
