@@ -21,10 +21,10 @@ cargo build --release
 ## What happens after the meow?
 
 ```mermaid
-flowchart LR
+flowchart TD
   V([Local speech recognition]) --> R{Request}
-  R -->|Common command| D[Desktop or planner]
-  R -->|Open question| L[Local Ollama]
+  R --> D["Command:<br/>desktop or planner"]
+  R --> L["Open question:<br/>local Ollama"]
   D & L --> S([Bubble and voice])
   classDef pet fill:#c2ff52,color:#10140f,stroke:#699321
   classDef app fill:#171c22,color:#fff,stroke:#77818b
