@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 238" width="1000" height="238">
+  <title>Nyxie listens from the desktop edge</title>
+  <style>
+    @media (prefers-reduced-motion: no-preference) {
+      #eyes { transform-origin: 650px 130px; animation: blink 4s ease-in-out; }
+      @keyframes blink { 0%,42%,49%,100% {transform:scaleY(1)} 46% {transform:scaleY(.07)} }
+    }
+  </style>
+  <rect width="1000" height="238" fill="#222834"/>
+  <path stroke="#414957" stroke-width="2" d="M0 44H1000M0 88H1000M0 132H1000M0 176H1000"/>
+  <text x="65" y="153" fill="#cbff5b" font-family="monospace" font-weight="bold" font-size="102">Nyxie</text>
+  <path fill="#0b0d13" stroke="#cbff5b" stroke-width="4" d="M518 202Q489 160 522 101L523 29Q526 17 593 74Q650 58 707 74Q774 17 777 29L778 101Q811 160 782 202Z"/>
+  <g fill="#cbff5b">
+    <path d="M541 90V55L570 79M759 90V55L730 79"/>
+    <g id="eyes">
+      <ellipse cx="596" cy="130" rx="30" ry="25"/><ellipse cx="704" cy="130" rx="30" ry="25"/>
+      <path stroke="#0b0d13" stroke-width="14" stroke-linecap="round" d="M603 116v28M711 116v28"/>
+    </g>
+    <path d="M642 154h16l-8 8Z"/>
+    <rect x="824" y="37" width="121" height="68" rx="32"/><path d="M848 90l-16 30 46-24"/>
+  </g>
+  <path stroke="#0b0d13" stroke-width="13" stroke-linecap="round" d="M859 71h.1M884 71h.1M909 71h.1"/>
+  <path stroke="#cbff5b" stroke-width="4" fill="#0b0d13" d="M0 202H1000M536 202a35 26 0 1 1 70 0q-35 34-70 0M694 202a35 26 0 1 1 70 0q-35 34-70 0"/>
+</svg>
